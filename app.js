@@ -32,38 +32,36 @@ GLOBAL APPLICATION STATE
 ========================================================= */
 
 const WealthScopeApp = {
+  mode: "simple",
 
-mode: "simple",
+  allocationRows: [],
 
-allocationRows: [],
+  latestCalculation: null,
 
-latestCalculation: null,
+  latestSchedule: [],
 
-latestSchedule: [],
+  charts: {
+    overview: null,
+    allocation: null,
+    income: null,
+    scenario: null,
+    annuity: null,
+  },
 
-charts: {
-overview: null,
-allocation: null,
-income: null,
-scenario: null,
-annuity: null
-},
-
-colors: [
-"#65E4B1",
-"#79AAFF",
-"#FFCA70",
-"#B295FF",
-"#65D8EF",
-"#FF8293",
-"#92D36E",
-"#FFB36D",
-"#5F91F5",
-"#F091C7",
-"#8FA7B8",
-"#CD765C"
-]
-
+  colors: [
+    "#65E4B1",
+    "#79AAFF",
+    "#FFCA70",
+    "#B295FF",
+    "#65D8EF",
+    "#FF8293",
+    "#92D36E",
+    "#FFB36D",
+    "#5F91F5",
+    "#F091C7",
+    "#8FA7B8",
+    "#CD765C",
+  ],
 };
 
 let statusDismissTimeoutId = null;
@@ -72,256 +70,160 @@ let statusDismissTimeoutId = null;
 DATASET REFERENCES
 ========================================================= */
 
-const FederalData =
-window.WEALTHSCOPE_FEDERAL_2026;
+const FederalData = window.WEALTHSCOPE_FEDERAL_2026;
 
-const StateData =
-window.WEALTHSCOPE_STATES_2026;
+const StateData = window.WEALTHSCOPE_STATES_2026;
 
-const StateHelpers =
-window.WEALTHSCOPE_STATE_HELPERS;
+const StateHelpers = window.WEALTHSCOPE_STATE_HELPERS;
 
-const AssetData =
-window.WEALTHSCOPE_ASSETS;
+const AssetData = window.WEALTHSCOPE_ASSETS;
 
-const AssetHelpers =
-window.WEALTHSCOPE_ASSET_HELPERS;
+const AssetHelpers = window.WEALTHSCOPE_ASSET_HELPERS;
 
 /* =========================================================
 DOM HELPERS
 ========================================================= */
 
 function getElement(id) {
-
-return document.getElementById(id);
-
+  return document.getElementById(id);
 }
 
 function getNumber(id, fallback = 0) {
+  const element = getElement(id);
 
-const element =
-getElement(id);
+  if (!element) {
+    return fallback;
+  }
 
-if (!element) {
-return fallback;
-}
+  const value = Number(element.value);
 
-const value =
-Number(element.value);
-
-return Number.isFinite(value)
-? value
-: fallback;
-
+  return Number.isFinite(value) ? value : fallback;
 }
 
 function getString(id, fallback = "") {
+  const element = getElement(id);
 
-const element =
-getElement(id);
+  if (!element) {
+    return fallback;
+  }
 
-if (!element) {
-return fallback;
-}
-
-return String(
-element.value ?? fallback
-);
-
+  return String(element.value ?? fallback);
 }
 
 function setText(id, value) {
+  const element = getElement(id);
 
-const element =
-getElement(id);
-
-if (element) {
-element.textContent = value;
+  if (element) {
+    element.textContent = value;
+  }
 }
 
-}
-
-function clamp(
-value,
-minimum,
-maximum
-) {
-
-return Math.min(
-maximum,
-Math.max(
-minimum,
-value
-)
-);
-
+function clamp(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
 }
 
 function roundCurrency(value) {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
 
-if (!Number.isFinite(value)) {
-return 0;
+  return Math.round(value);
 }
 
-return Math.round(value);
+function formatCurrency(value, maximumFractionDigits = 0) {
+  const safeValue = Number.isFinite(value) ? value : 0;
 
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits,
+  }).format(safeValue);
 }
 
-function formatCurrency(
-value,
-maximumFractionDigits = 0
-) {
+function formatPercent(decimalValue, fractionDigits = 1) {
+  const safeValue = Number.isFinite(decimalValue) ? decimalValue : 0;
 
-const safeValue =
-Number.isFinite(value)
-? value
-: 0;
-
-return new Intl.NumberFormat(
-"en-US",
-{
-style: "currency",
-currency: "USD",
-maximumFractionDigits
-}
-).format(safeValue);
-
-}
-
-function formatPercent(
-decimalValue,
-fractionDigits = 1
-) {
-
-const safeValue =
-Number.isFinite(decimalValue)
-? decimalValue
-: 0;
-
-return new Intl.NumberFormat(
-"en-US",
-{
-style: "percent",
-minimumFractionDigits: fractionDigits,
-maximumFractionDigits: fractionDigits
-}
-).format(safeValue);
-
+  return new Intl.NumberFormat("en-US", {
+    style: "percent",
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(safeValue);
 }
 
 function formatCompactCurrency(value) {
+  const safeValue = Number.isFinite(value) ? value : 0;
 
-const safeValue =
-Number.isFinite(value)
-? value
-: 0;
-
-return new Intl.NumberFormat(
-"en-US",
-{
-style: "currency",
-currency: "USD",
-notation: "compact",
-maximumFractionDigits: 1
-}
-).format(safeValue);
-
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(safeValue);
 }
 
 function escapeHtml(value) {
-
-return String(value)
-.replaceAll("&", "&amp;")
-.replaceAll("<", "&lt;")
-.replaceAll(">", "&gt;")
-.replaceAll('"', "&quot;")
-.replaceAll("'", "&#039;");
-
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 /* =========================================================
 STATUS AND ERROR HANDLING
 ========================================================= */
 
-function showStatus(
-message,
-type = "info"
-) {
+function showStatus(message, type = "info") {
+  const banner = getElement("appStatus");
 
-const banner =
-getElement("appStatus");
+  const text = getElement("appStatusText");
 
-const text =
-getElement("appStatusText");
+  if (!banner || !text) {
+    return;
+  }
 
-if (!banner || !text) {
-return;
-}
+  text.textContent = message;
 
-text.textContent = message;
+  banner.hidden = false;
 
-banner.hidden = false;
+  banner.classList.remove("is-error", "is-success");
 
-banner.classList.remove(
-"is-error",
-"is-success"
-);
+  if (type === "error") {
+    banner.classList.add("is-error");
+  }
 
-if (type === "error") {
-banner.classList.add("is-error");
-}
+  if (type === "success") {
+    banner.classList.add("is-success");
+  }
 
-if (type === "success") {
-banner.classList.add("is-success");
-}
+  if (statusDismissTimeoutId !== null) {
+    window.clearTimeout(statusDismissTimeoutId);
+    statusDismissTimeoutId = null;
+  }
 
-if (statusDismissTimeoutId !== null) {
-window.clearTimeout(
-statusDismissTimeoutId
-);
-statusDismissTimeoutId = null;
-}
-
-if (type === "success") {
-statusDismissTimeoutId =
-window.setTimeout(
-hideStatus,
-4500
-);
-}
-
+  if (type === "success") {
+    statusDismissTimeoutId = window.setTimeout(hideStatus, 4500);
+  }
 }
 
 function hideStatus() {
+  if (statusDismissTimeoutId !== null) {
+    window.clearTimeout(statusDismissTimeoutId);
+    statusDismissTimeoutId = null;
+  }
 
-if (statusDismissTimeoutId !== null) {
-window.clearTimeout(
-statusDismissTimeoutId
-);
-statusDismissTimeoutId = null;
-}
+  const banner = getElement("appStatus");
 
-const banner =
-getElement("appStatus");
-
-if (banner) {
-banner.hidden = true;
-}
-
+  if (banner) {
+    banner.hidden = true;
+  }
 }
 
 function handleApplicationError(error) {
+  console.error("WealthScope calculation error:", error);
 
-console.error(
-"WealthScope calculation error:",
-error
-);
-
-showStatus(
-`Calculator error: ${error.message}`,
-"error"
-);
-
+  showStatus(`Calculator error: ${error.message}`, "error");
 }
 
 /* =========================================================
@@ -329,47 +231,31 @@ DATASET VALIDATION
 ========================================================= */
 
 function validateDatasets() {
+  const missing = [];
 
-const missing = [];
+  if (!FederalData) {
+    missing.push("Federal tax dataset");
+  }
 
-if (!FederalData) {
-missing.push(
-"Federal tax dataset"
-);
-}
+  if (!StateData) {
+    missing.push("State tax dataset");
+  }
 
-if (!StateData) {
-missing.push(
-"State tax dataset"
-);
-}
+  if (!StateHelpers) {
+    missing.push("State helper functions");
+  }
 
-if (!StateHelpers) {
-missing.push(
-"State helper functions"
-);
-}
+  if (!AssetData) {
+    missing.push("Asset dataset");
+  }
 
-if (!AssetData) {
-missing.push(
-"Asset dataset"
-);
-}
+  if (!AssetHelpers) {
+    missing.push("Asset helper functions");
+  }
 
-if (!AssetHelpers) {
-missing.push(
-"Asset helper functions"
-);
-}
-
-if (missing.length > 0) {
-
-throw new Error(
-  `Missing required data: ${missing.join(", ")}`
-);
-
-}
-
+  if (missing.length > 0) {
+    throw new Error(`Missing required data: ${missing.join(", ")}`);
+  }
 }
 
 /* =========================================================
@@ -377,809 +263,361 @@ FORM INPUT COLLECTION
 ========================================================= */
 
 function collectInputs() {
+  const deductionMethod = getString("deductionMethod", "standard");
 
-const deductionMethod =
-getString(
-"deductionMethod",
-"standard"
-);
+  const itemizedDeduction = Math.max(0, getNumber("itemizedDeduction", 0));
 
-const itemizedDeduction =
-Math.max(
-0,
-getNumber(
-"itemizedDeduction",
-0
-)
-);
+  const stateOverrideElement = getElement("stateRateOverride");
 
-const stateOverrideElement =
-getElement(
-"stateRateOverride"
-);
+  const stateRateOverride =
+    stateOverrideElement && stateOverrideElement.value !== ""
+      ? Math.max(0, Number(stateOverrideElement.value) || 0) / 100
+      : null;
 
-const stateRateOverride =
-stateOverrideElement
-&&
-stateOverrideElement.value !== ""
-? Math.max(
-0,
-Number(
-stateOverrideElement.value
-)
-||
-0
-)
-/
-100
-: null;
+  return {
+    startingAmount: Math.max(0, getNumber("startingAmount", 500000)),
 
-return {
+    moneySource: getString("moneySource", "afterTaxCash"),
 
-startingAmount:
-  Math.max(
-    0,
-    getNumber(
-      "startingAmount",
-      500000
-    )
-  ),
+    filingStatus: getString("filingStatus", "single"),
 
-moneySource:
-  getString(
-    "moneySource",
-    "afterTaxCash"
-  ),
+    stateCode: getString("stateCode", "GA"),
 
-filingStatus:
-  getString(
-    "filingStatus",
-    "single"
-  ),
+    otherIncome: Math.max(0, getNumber("otherIncome", 0)),
 
-stateCode:
-  getString(
-    "stateCode",
-    "GA"
-  ),
+    deductionMethod,
 
-otherIncome:
-  Math.max(
-    0,
-    getNumber(
-      "otherIncome",
-      0
-    )
-  ),
+    itemizedDeduction,
 
-deductionMethod,
+    stateRateOverride,
 
-itemizedDeduction,
+    localTaxRate: Math.max(0, getNumber("localTaxRate", 0)) / 100,
 
-stateRateOverride,
+    niitMode: getString("niItEnabled", "auto"),
 
-localTaxRate:
-  Math.max(
-    0,
-    getNumber(
-      "localTaxRate",
-      0
-    )
-  )
-  /
-  100,
+    customUpfrontTaxRate:
+      Math.max(0, getNumber("customUpfrontTaxRate", 0)) / 100,
 
-niitMode:
-  getString(
-    "niItEnabled",
-    "auto"
-  ),
-
-customUpfrontTaxRate:
-  Math.max(
-    0,
-    getNumber(
-      "customUpfrontTaxRate",
-      0
-    )
-  )
-  /
-  100,
-
-investmentYears:
-  clamp(
-    Math.round(
-      getNumber(
-        "investmentYears",
-        30
-      )
+    investmentYears: clamp(
+      Math.round(getNumber("investmentYears", 30)),
+      1,
+      100,
     ),
-    1,
-    100
-  ),
 
-inflationRate:
-  clamp(
-    getNumber(
-      "inflationRate",
-      3
-    )
-    /
-    100,
-    -0.05,
-    0.25
-  ),
+    inflationRate: clamp(getNumber("inflationRate", 3) / 100, -0.05, 0.25),
 
-riskProfile:
-  getString(
-    "riskProfile",
-    "balanced"
-  ),
+    riskProfile: getString("riskProfile", "balanced"),
 
-monthlyContribution:
-  Math.max(
-    0,
-    getNumber(
-      "monthlyContribution",
-      0
-    )
-  ),
+    monthlyContribution: Math.max(0, getNumber("monthlyContribution", 0)),
 
-contributionGrowthRate:
-  Math.max(
-    0,
-    getNumber(
-      "contributionGrowthRate",
-      0
-    )
-  )
-  /
-  100,
+    contributionGrowthRate:
+      Math.max(0, getNumber("contributionGrowthRate", 0)) / 100,
 
-rebalanceFrequency:
-  getString(
-    "rebalanceFrequency",
-    "annual"
-  ),
+    rebalanceFrequency: getString("rebalanceFrequency", "annual"),
 
-advisorFeeRate:
-  Math.max(
-    0,
-    getNumber(
-      "advisorFeeRate",
-      0
-    )
-  )
-  /
-  100,
+    advisorFeeRate: Math.max(0, getNumber("advisorFeeRate", 0)) / 100,
 
-additionalAnnualFee:
-  Math.max(
-    0,
-    getNumber(
-      "additionalAnnualFee",
-      0
-    )
-  ),
+    additionalAnnualFee: Math.max(0, getNumber("additionalAnnualFee", 0)),
 
-incomeStrategy:
-  getString(
-    "incomeStrategy",
-    "safeWithdrawal"
-  ),
+    incomeStrategy: getString("incomeStrategy", "safeWithdrawal"),
 
-withdrawalRate:
-  Math.max(
-    0,
-    getNumber(
-      "withdrawalRate",
-      4
-    )
-  )
-  /
-  100,
+    withdrawalRate: Math.max(0, getNumber("withdrawalRate", 4)) / 100,
 
-desiredMonthlyIncome:
-  Math.max(
-    0,
-    getNumber(
-      "desiredMonthlyIncome",
-      0
-    )
-  ),
+    desiredMonthlyIncome: Math.max(0, getNumber("desiredMonthlyIncome", 0)),
 
-payoutYears:
-  clamp(
-    Math.round(
-      getNumber(
-        "payoutYears",
-        30
-      )
+    payoutYears: clamp(Math.round(getNumber("payoutYears", 30)), 1, 100),
+
+    payoutReturnRate: clamp(getNumber("payoutReturnRate", 4) / 100, -0.1, 0.25),
+
+    payoutTaxRate: clamp(getNumber("payoutTaxRate", 22) / 100, 0, 0.6),
+
+    installmentGrowthRate: clamp(
+      getNumber("installmentGrowthRate", 5) / 100,
+      0,
+      0.2,
     ),
-    1,
-    100
-  ),
-
-payoutReturnRate:
-  clamp(
-    getNumber(
-      "payoutReturnRate",
-      4
-    )
-    /
-    100,
-    -0.10,
-    0.25
-  ),
-
-payoutTaxRate:
-  clamp(
-    getNumber(
-      "payoutTaxRate",
-      22
-    )
-    /
-    100,
-    0,
-    0.60
-  ),
-
-installmentGrowthRate:
-  clamp(
-    getNumber(
-      "installmentGrowthRate",
-      5
-    )
-    /
-    100,
-    0,
-    0.20
-  )
-
-};
-
+  };
 }
 
 /* =========================================================
 FEDERAL TAX ENGINE
 ========================================================= */
 
-function getFederalStatus(
-filingStatus
-) {
+function getFederalStatus(filingStatus) {
+  const status = FederalData.filingStatuses[filingStatus];
 
-const status =
-FederalData
-.filingStatuses[
-filingStatus
-];
+  if (!status) {
+    throw new Error(`Unsupported filing status: ${filingStatus}`);
+  }
 
-if (!status) {
-
-throw new Error(
-  `Unsupported filing status: ${filingStatus}`
-);
-
+  return status;
 }
 
-return status;
+function determineFederalDeduction(inputs) {
+  const status = getFederalStatus(inputs.filingStatus);
 
+  if (inputs.deductionMethod === "none") {
+    return 0;
+  }
+
+  if (inputs.deductionMethod === "itemized") {
+    return inputs.itemizedDeduction;
+  }
+
+  return status.standardDeduction;
 }
 
-function determineFederalDeduction(
-inputs
-) {
+function calculateProgressiveTax(taxableIncome, brackets) {
+  const safeIncome = Math.max(0, taxableIncome);
 
-const status =
-getFederalStatus(
-inputs.filingStatus
-);
+  let totalTax = 0;
 
-if (
-inputs.deductionMethod ===
-"none"
-) {
+  let marginalRate = 0;
 
-return 0;
+  const rows = [];
 
-}
+  for (const bracket of brackets) {
+    const minimum = bracket.minimum;
 
-if (
-inputs.deductionMethod ===
-"itemized"
-) {
+    const maximum = bracket.maximum === null ? Infinity : bracket.maximum;
 
-return inputs.itemizedDeduction;
+    if (safeIncome <= minimum) {
+      rows.push({
+        minimum,
 
-}
+        maximum: bracket.maximum,
 
-return status.standardDeduction;
+        rate: bracket.rate,
 
-}
+        taxableAmount: 0,
 
-function calculateProgressiveTax(
-taxableIncome,
-brackets
-) {
+        tax: 0,
+      });
 
-const safeIncome =
-Math.max(
-0,
-taxableIncome
-);
+      continue;
+    }
 
-let totalTax = 0;
+    const taxableAmount = Math.max(0, Math.min(safeIncome, maximum) - minimum);
 
-let marginalRate = 0;
+    const bracketTax = taxableAmount * bracket.rate;
 
-const rows = [];
+    if (taxableAmount > 0) {
+      marginalRate = bracket.rate;
+    }
 
-for (
-const bracket
-of brackets
-) {
+    totalTax += bracketTax;
 
-const minimum =
-  bracket.minimum;
+    rows.push({
+      minimum,
 
-const maximum =
-  bracket.maximum === null
-    ? Infinity
-    : bracket.maximum;
+      maximum: bracket.maximum,
 
-if (
-  safeIncome <= minimum
-) {
+      rate: bracket.rate,
 
-  rows.push({
+      taxableAmount,
 
-    minimum,
+      tax: bracketTax,
+    });
+  }
 
-    maximum:
-      bracket.maximum,
+  return {
+    taxableIncome: safeIncome,
 
-    rate:
-      bracket.rate,
+    totalTax,
 
-    taxableAmount: 0,
+    marginalRate,
 
-    tax: 0
+    effectiveRate: safeIncome > 0 ? totalTax / safeIncome : 0,
 
-  });
-
-  continue;
-
-}
-
-const taxableAmount =
-  Math.max(
-    0,
-    Math.min(
-      safeIncome,
-      maximum
-    )
-    -
-    minimum
-  );
-
-const bracketTax =
-  taxableAmount
-  *
-  bracket.rate;
-
-if (taxableAmount > 0) {
-  marginalRate =
-    bracket.rate;
-}
-
-totalTax +=
-  bracketTax;
-
-rows.push({
-
-  minimum,
-
-  maximum:
-    bracket.maximum,
-
-  rate:
-    bracket.rate,
-
-  taxableAmount,
-
-  tax:
-    bracketTax
-
-});
-
-}
-
-return {
-
-taxableIncome:
-  safeIncome,
-
-totalTax,
-
-marginalRate,
-
-effectiveRate:
-  safeIncome > 0
-    ? totalTax
-      /
-      safeIncome
-    : 0,
-
-rows
-
-};
-
+    rows,
+  };
 }
 
 function calculateLongTermCapitalGainTax(
-gainAmount,
-ordinaryTaxableIncome,
-filingStatus
+  gainAmount,
+  ordinaryTaxableIncome,
+  filingStatus,
 ) {
+  const status = getFederalStatus(filingStatus);
 
-const status =
-getFederalStatus(
-filingStatus
-);
+  const gain = Math.max(0, gainAmount);
 
-const gain =
-Math.max(
-0,
-gainAmount
-);
+  const ordinaryIncome = Math.max(0, ordinaryTaxableIncome);
 
-const ordinaryIncome =
-Math.max(
-0,
-ordinaryTaxableIncome
-);
+  let remainingGain = gain;
 
-let remainingGain =
-gain;
+  let totalTax = 0;
 
-let totalTax = 0;
+  const rows = [];
 
-const rows = [];
+  for (const bracket of status.longTermCapitalGainBrackets) {
+    const minimum = bracket.minimum;
 
-for (
-const bracket
-of status
-.longTermCapitalGainBrackets
-) {
+    const maximum = bracket.maximum === null ? Infinity : bracket.maximum;
 
-const minimum =
-  bracket.minimum;
+    const stackedMinimum = Math.max(ordinaryIncome, minimum);
 
-const maximum =
-  bracket.maximum === null
-    ? Infinity
-    : bracket.maximum;
+    const availableSpace = Math.max(0, maximum - stackedMinimum);
 
-const stackedMinimum =
-  Math.max(
-    ordinaryIncome,
-    minimum
-  );
+    const taxableAmount = Math.min(remainingGain, availableSpace);
 
-const availableSpace =
-  Math.max(
-    0,
-    maximum
-    -
-    stackedMinimum
-  );
+    const bracketTax = taxableAmount * bracket.rate;
 
-const taxableAmount =
-  Math.min(
-    remainingGain,
-    availableSpace
-  );
+    rows.push({
+      minimum,
 
-const bracketTax =
-  taxableAmount
-  *
-  bracket.rate;
+      maximum: bracket.maximum,
 
-rows.push({
+      rate: bracket.rate,
 
-  minimum,
+      taxableAmount,
 
-  maximum:
-    bracket.maximum,
+      tax: bracketTax,
+    });
 
-  rate:
-    bracket.rate,
+    totalTax += bracketTax;
 
-  taxableAmount,
+    remainingGain -= taxableAmount;
 
-  tax:
-    bracketTax
+    if (remainingGain <= 0) {
+      break;
+    }
+  }
 
-});
+  if (remainingGain > 0) {
+    const overflowTax = remainingGain * 0.2;
 
-totalTax +=
-  bracketTax;
+    totalTax += overflowTax;
 
-remainingGain -=
-  taxableAmount;
+    rows.push({
+      minimum: ordinaryIncome + gain - remainingGain,
 
-if (
-  remainingGain <= 0
-) {
-  break;
-}
+      maximum: null,
 
-}
+      rate: 0.2,
 
-if (
-remainingGain > 0
-) {
+      taxableAmount: remainingGain,
 
-const overflowTax =
-  remainingGain
-  *
-  0.20;
+      tax: overflowTax,
+    });
+  }
 
-totalTax +=
-  overflowTax;
+  return {
+    gain,
 
-rows.push({
+    ordinaryTaxableIncome: ordinaryIncome,
 
-  minimum:
-    ordinaryIncome
-    +
-    gain
-    -
-    remainingGain,
+    totalTax,
 
-  maximum: null,
+    effectiveRate: gain > 0 ? totalTax / gain : 0,
 
-  rate: 0.20,
-
-  taxableAmount:
-    remainingGain,
-
-  tax:
-    overflowTax
-
-});
-
-}
-
-return {
-
-gain,
-
-ordinaryTaxableIncome:
-  ordinaryIncome,
-
-totalTax,
-
-effectiveRate:
-  gain > 0
-    ? totalTax
-      /
-      gain
-    : 0,
-
-rows
-
-};
-
+    rows,
+  };
 }
 
 function calculateNIIT({
-investmentIncome,
-modifiedAdjustedGrossIncome,
-filingStatus,
-mode
+  investmentIncome,
+  modifiedAdjustedGrossIncome,
+  filingStatus,
+  mode,
 }) {
+  const status = getFederalStatus(filingStatus);
 
-const status =
-getFederalStatus(
-filingStatus
-);
+  if (mode === "no") {
+    return 0;
+  }
 
-if (mode === "no") {
-return 0;
-}
+  const threshold = status.netInvestmentIncomeTaxThreshold;
 
-const threshold =
-status
-.netInvestmentIncomeTaxThreshold;
+  const excessIncome = Math.max(0, modifiedAdjustedGrossIncome - threshold);
 
-const excessIncome =
-Math.max(
-0,
-modifiedAdjustedGrossIncome
--
-threshold
-);
+  const taxableNIITBase = Math.min(Math.max(0, investmentIncome), excessIncome);
 
-const taxableNIITBase =
-Math.min(
-Math.max(
-0,
-investmentIncome
-),
-excessIncome
-);
+  if (mode === "yes") {
+    return (
+      Math.max(0, investmentIncome) * FederalData.netInvestmentIncomeTax.rate
+    );
+  }
 
-if (mode === "yes") {
-
-return (
-  Math.max(
-    0,
-    investmentIncome
-  )
-  *
-  FederalData
-  .netInvestmentIncomeTax
-  .rate
-);
-
-}
-
-return (
-taxableNIITBase
-*
-FederalData
-.netInvestmentIncomeTax
-.rate
-);
-
+  return taxableNIITBase * FederalData.netInvestmentIncomeTax.rate;
 }
 
 /* =========================================================
 UPFRONT MONEY-SOURCE TAX
 ========================================================= */
 
-function calculateUpfrontFederalTax(
-inputs
-) {
+function calculateUpfrontFederalTax(inputs) {
+  const amount = inputs.startingAmount;
 
-const amount =
-inputs.startingAmount;
+  const status = getFederalStatus(inputs.filingStatus);
 
-const status =
-getFederalStatus(
-inputs.filingStatus
-);
+  const deduction = determineFederalDeduction(inputs);
 
-const deduction =
-determineFederalDeduction(
-inputs
-);
+  const baseTaxableIncome = Math.max(0, inputs.otherIncome - deduction);
 
-const baseTaxableIncome =
-Math.max(
-0,
-inputs.otherIncome
--
-deduction
-);
-
-const baseOrdinaryTax =
-calculateProgressiveTax(
-baseTaxableIncome,
-status
-.ordinaryIncomeBrackets
-);
-
-let federalTax = 0;
-
-let niitTax = 0;
-
-let taxType =
-"none";
-
-let windfallTaxableIncome = 0;
-
-let capitalGainResult = null;
-
-const ordinaryIncomeSources = [
-"salary",
-"bonus",
-"lottery",
-"shortTermGain"
-];
-
-if (
-ordinaryIncomeSources.includes(
-inputs.moneySource
-)
-) {
-
-taxType =
-  "ordinaryIncome";
-
-const combinedTaxableIncome =
-  Math.max(
-    0,
-    inputs.otherIncome
-    +
-    amount
-    -
-    deduction
-  );
-
-const combinedTax =
-  calculateProgressiveTax(
-    combinedTaxableIncome,
-    status
-      .ordinaryIncomeBrackets
-  );
-
-federalTax =
-  Math.max(
-    0,
-    combinedTax.totalTax
-    -
-    baseOrdinaryTax.totalTax
-  );
-
-windfallTaxableIncome =
-  amount;
-
-}
-
-if (
-inputs.moneySource ===
-"longTermGain"
-) {
-
-taxType =
-  "longTermCapitalGain";
-
-capitalGainResult =
-  calculateLongTermCapitalGainTax(
-    amount,
+  const baseOrdinaryTax = calculateProgressiveTax(
     baseTaxableIncome,
-    inputs.filingStatus
+    status.ordinaryIncomeBrackets,
   );
 
-federalTax =
-  capitalGainResult
-  .totalTax;
+  let federalTax = 0;
 
-niitTax =
-  calculateNIIT({
+  let niitTax = 0;
 
-    investmentIncome:
+  let taxType = "none";
+
+  let windfallTaxableIncome = 0;
+
+  let capitalGainResult = null;
+
+  const ordinaryIncomeSources = ["salary", "bonus", "lottery", "shortTermGain"];
+
+  if (ordinaryIncomeSources.includes(inputs.moneySource)) {
+    taxType = "ordinaryIncome";
+
+    const combinedTaxableIncome = Math.max(
+      0,
+      inputs.otherIncome + amount - deduction,
+    );
+
+    const combinedTax = calculateProgressiveTax(
+      combinedTaxableIncome,
+      status.ordinaryIncomeBrackets,
+    );
+
+    federalTax = Math.max(0, combinedTax.totalTax - baseOrdinaryTax.totalTax);
+
+    windfallTaxableIncome = amount;
+  }
+
+  if (inputs.moneySource === "longTermGain") {
+    taxType = "longTermCapitalGain";
+
+    capitalGainResult = calculateLongTermCapitalGainTax(
       amount,
-
-    modifiedAdjustedGrossIncome:
-      inputs.otherIncome
-      +
-      amount,
-
-    filingStatus:
+      baseTaxableIncome,
       inputs.filingStatus,
+    );
 
-    mode:
-      inputs.niitMode
+    federalTax = capitalGainResult.totalTax;
 
-  });
+    niitTax = calculateNIIT({
+      investmentIncome: amount,
 
-windfallTaxableIncome =
-  amount;
+      modifiedAdjustedGrossIncome: inputs.otherIncome + amount,
 
-}
+      filingStatus: inputs.filingStatus,
 
-if (
-inputs.moneySource ===
-"businessSale"
-) {
+      mode: inputs.niitMode,
+    });
 
-taxType =
-  "mixedBusinessSale";
+    windfallTaxableIncome = amount;
+  }
 
-/*
+  if (inputs.moneySource === "businessSale") {
+    taxType = "mixedBusinessSale";
+
+    /*
   Business sales can include ordinary income,
   depreciation recapture, goodwill, inventory,
   and long-term capital gains.
@@ -1188,904 +626,464 @@ taxType =
   80% long-term gain and 20% ordinary income.
 */
 
-const longTermPortion =
-  amount
-  *
-  0.80;
+    const longTermPortion = amount * 0.8;
 
-const ordinaryPortion =
-  amount
-  *
-  0.20;
+    const ordinaryPortion = amount * 0.2;
 
-const ordinaryCombined =
-  calculateProgressiveTax(
+    const ordinaryCombined = calculateProgressiveTax(
+      Math.max(0, inputs.otherIncome + ordinaryPortion - deduction),
 
-    Math.max(
+      status.ordinaryIncomeBrackets,
+    );
+
+    const ordinaryIncrement = Math.max(
       0,
-      inputs.otherIncome
-      +
-      ordinaryPortion
-      -
-      deduction
-    ),
+      ordinaryCombined.totalTax - baseOrdinaryTax.totalTax,
+    );
 
-    status
-      .ordinaryIncomeBrackets
-
-  );
-
-const ordinaryIncrement =
-  Math.max(
-    0,
-    ordinaryCombined.totalTax
-    -
-    baseOrdinaryTax.totalTax
-  );
-
-capitalGainResult =
-  calculateLongTermCapitalGainTax(
-    longTermPortion,
-    baseTaxableIncome
-    +
-    ordinaryPortion,
-    inputs.filingStatus
-  );
-
-federalTax =
-  ordinaryIncrement
-  +
-  capitalGainResult
-  .totalTax;
-
-niitTax =
-  calculateNIIT({
-
-    investmentIncome:
+    capitalGainResult = calculateLongTermCapitalGainTax(
       longTermPortion,
-
-    modifiedAdjustedGrossIncome:
-      inputs.otherIncome
-      +
-      amount,
-
-    filingStatus:
+      baseTaxableIncome + ordinaryPortion,
       inputs.filingStatus,
+    );
 
-    mode:
-      inputs.niitMode
+    federalTax = ordinaryIncrement + capitalGainResult.totalTax;
 
-  });
+    niitTax = calculateNIIT({
+      investmentIncome: longTermPortion,
 
-windfallTaxableIncome =
-  amount;
+      modifiedAdjustedGrossIncome: inputs.otherIncome + amount,
 
-}
+      filingStatus: inputs.filingStatus,
 
-if (
-inputs.moneySource ===
-"custom"
-) {
+      mode: inputs.niitMode,
+    });
 
-taxType =
-  "custom";
+    windfallTaxableIncome = amount;
+  }
 
-federalTax =
-  amount
-  *
-  inputs
-  .customUpfrontTaxRate;
+  if (inputs.moneySource === "custom") {
+    taxType = "custom";
 
-windfallTaxableIncome =
-  amount;
+    federalTax = amount * inputs.customUpfrontTaxRate;
 
-}
+    windfallTaxableIncome = amount;
+  }
 
-if (
-[
-"afterTaxCash",
-"inheritance",
-"retirementBalance"
-].includes(
-inputs.moneySource
-)
-) {
+  if (
+    ["afterTaxCash", "inheritance", "retirementBalance"].includes(
+      inputs.moneySource,
+    )
+  ) {
+    taxType = "notTaxedUpfront";
 
-taxType =
-  "notTaxedUpfront";
+    federalTax = 0;
 
-federalTax = 0;
+    niitTax = 0;
 
-niitTax = 0;
+    windfallTaxableIncome = 0;
+  }
 
-windfallTaxableIncome = 0;
+  return {
+    deduction,
 
-}
+    baseTaxableIncome,
 
-return {
+    baseOrdinaryTax,
 
-deduction,
+    windfallTaxableIncome,
 
-baseTaxableIncome,
+    federalTax,
 
-baseOrdinaryTax,
+    niitTax,
 
-windfallTaxableIncome,
+    totalFederalTax: federalTax + niitTax,
 
-federalTax,
+    taxType,
 
-niitTax,
-
-totalFederalTax:
-  federalTax
-  +
-  niitTax,
-
-taxType,
-
-capitalGainResult
-
-};
-
+    capitalGainResult,
+  };
 }
 
 /* =========================================================
 STATE TAX ENGINE
 ========================================================= */
 
-function getSelectedState(
-stateCode
-) {
+function getSelectedState(stateCode) {
+  const state = StateHelpers.getStateByCode(stateCode);
 
-const state =
-StateHelpers
-.getStateByCode(
-stateCode
-);
-
-if (!state) {
-
-throw new Error(
-  `Unknown state code: ${stateCode}`
-);
-
-}
-
-return state;
-
-}
-
-function determineStateTaxableAmount(
-inputs
-) {
-
-if (
-[
-"afterTaxCash",
-"inheritance",
-"retirementBalance"
-].includes(
-inputs.moneySource
-)
-) {
-
-return 0;
-
-}
-
-return inputs.startingAmount;
-
-}
-
-function calculateStateUpfrontTax(
-inputs,
-federalResult
-) {
-
-const state =
-getSelectedState(
-inputs.stateCode
-);
-
-const taxableAmount =
-determineStateTaxableAmount(
-inputs
-);
-
-const rate =
-inputs.stateRateOverride !== null
-? inputs.stateRateOverride
-: state.planningRate;
-
-let stateTax = 0;
-
-let explanation =
-state.explanation;
-
-if (
-state.taxMethod ===
-"none"
-) {
-
-stateTax = 0;
-
-} else if (
-state.taxMethod ===
-"limited"
-) {
-
-const specialTax =
-state.specialTax;
-
-const eligibleGain =
-inputs.moneySource ===
-"longTermGain"
-  ? inputs.startingAmount
-  : inputs.moneySource ===
-    "businessSale"
-    ? inputs.startingAmount
-      *
-      0.8
-    : 0;
-
-const annualDeduction =
-specialTax
-?.annualDeduction
-||
-0;
-
-const washingtonTaxableGain =
-Math.max(
-0,
-eligibleGain
--
-annualDeduction
-);
-
-const rateRows = [];
-
-if (
-inputs.stateRateOverride !==
-null
-) {
-
-stateTax =
-washingtonTaxableGain
-*
-rate;
-
-if (washingtonTaxableGain > 0) {
-rateRows.push({
-  label:
-    "Manual override",
-  taxableAmount:
-    washingtonTaxableGain,
-  rate,
-  tax:
-    stateTax
-});
-}
-
-} else {
-
-specialTax
-?.rateStructure
-?.forEach(
-tier => {
-
-  const tierTop =
-    tier.maximum === null
-      ? washingtonTaxableGain
-      : Math.min(
-          washingtonTaxableGain,
-          tier.maximum
-        );
-
-  const tierAmount =
-    Math.max(
-      0,
-      tierTop
-      -
-      tier.minimum
-    );
-
-  if (tierAmount <= 0) {
-    return;
+  if (!state) {
+    throw new Error(`Unknown state code: ${stateCode}`);
   }
 
-  const tierTax =
-    tierAmount
-    *
-    tier.rate;
-
-  stateTax +=
-    tierTax;
-
-  rateRows.push({
-    label:
-      tier.maximum === null
-        ? `Gain above ${formatCurrency(tier.minimum)}`
-        : `First ${formatCurrency(tier.maximum)} of taxable gain`,
-    taxableAmount:
-      tierAmount,
-    rate:
-      tier.rate,
-    tax:
-      tierTax
-  });
-
-}
-);
-
+  return state;
 }
 
-const localTax =
-washingtonTaxableGain
-*
-inputs.localTaxRate;
+function determineStateTaxableAmount(inputs) {
+  if (
+    ["afterTaxCash", "inheritance", "retirementBalance"].includes(
+      inputs.moneySource,
+    )
+  ) {
+    return 0;
+  }
 
-const explanationParts = [
-state.explanation,
-`Washington-allocated long-term gain modeled: ${formatCurrency(eligibleGain)}.`,
-`Tax year ${specialTax.effectiveTaxYear} annual deduction: ${formatCurrency(annualDeduction)}.`,
-`Taxable Washington capital gain: ${formatCurrency(washingtonTaxableGain)}.`
-];
-
-rateRows.forEach(
-row => {
-  explanationParts.push(
-    `${row.label} at ${formatPercent(row.rate)}: ${formatCurrency(row.tax)}.`
-  );
-}
-);
-
-explanationParts.push(
-specialTax
-.simplifiedEstimateWarning
-);
-
-return {
-state,
-taxableAmount:
-  washingtonTaxableGain,
-annualDeduction,
-rate,
-stateTax,
-localTax,
-totalStateAndLocalTax:
-  stateTax
-  +
-  localTax,
-explanation:
-  explanationParts
-  .join(" "),
-modelStatus:
-  state.modelStatus,
-taxMethodLabel:
-  "Washington capital-gains excise-tax estimate",
-capitalGainTreatmentLabel:
-  "Washington-allocated long-term gains only",
-specialTaxDetails: {
-  eligibleGain,
-  annualDeduction,
-  taxableGain:
-    washingtonTaxableGain,
-  rateRows,
-  effectiveTaxYear:
-    specialTax
-    .effectiveTaxYear,
-  source:
-    specialTax
-    .source,
-  lastReviewed:
-    specialTax
-    .lastReviewed
-}
-};
-
-} else {
-
-stateTax =
-  taxableAmount
-  *
-  rate;
-
+  return inputs.startingAmount;
 }
 
-const localTax =
-taxableAmount
-*
-inputs.localTaxRate;
+function calculateStateUpfrontTax(inputs, federalResult) {
+  const state = getSelectedState(inputs.stateCode);
 
-return {
+  const taxableAmount = determineStateTaxableAmount(inputs);
 
-state,
+  const rate =
+    inputs.stateRateOverride !== null
+      ? inputs.stateRateOverride
+      : state.planningRate;
 
-taxableAmount,
+  let stateTax = 0;
 
-rate,
+  let explanation = state.explanation;
 
-stateTax,
+  if (state.taxMethod === "none") {
+    stateTax = 0;
+  } else if (state.taxMethod === "limited") {
+    const specialTax = state.specialTax;
 
-localTax,
+    const eligibleGain =
+      inputs.moneySource === "longTermGain"
+        ? inputs.startingAmount
+        : inputs.moneySource === "businessSale"
+          ? inputs.startingAmount * 0.8
+          : 0;
 
-totalStateAndLocalTax:
-  stateTax
-  +
-  localTax,
+    const annualDeduction = specialTax?.annualDeduction || 0;
 
-explanation,
+    const washingtonTaxableGain = Math.max(0, eligibleGain - annualDeduction);
 
-modelStatus:
-  state.modelStatus
+    const rateRows = [];
 
-};
+    if (inputs.stateRateOverride !== null) {
+      stateTax = washingtonTaxableGain * rate;
 
+      if (washingtonTaxableGain > 0) {
+        rateRows.push({
+          label: "Manual override",
+          taxableAmount: washingtonTaxableGain,
+          rate,
+          tax: stateTax,
+        });
+      }
+    } else {
+      specialTax?.rateStructure?.forEach((tier) => {
+        const tierTop =
+          tier.maximum === null
+            ? washingtonTaxableGain
+            : Math.min(washingtonTaxableGain, tier.maximum);
+
+        const tierAmount = Math.max(0, tierTop - tier.minimum);
+
+        if (tierAmount <= 0) {
+          return;
+        }
+
+        const tierTax = tierAmount * tier.rate;
+
+        stateTax += tierTax;
+
+        rateRows.push({
+          label:
+            tier.maximum === null
+              ? `Gain above ${formatCurrency(tier.minimum)}`
+              : `First ${formatCurrency(tier.maximum)} of taxable gain`,
+          taxableAmount: tierAmount,
+          rate: tier.rate,
+          tax: tierTax,
+        });
+      });
+    }
+
+    const localTax = washingtonTaxableGain * inputs.localTaxRate;
+
+    const explanationParts = [
+      state.explanation,
+      `Washington-allocated long-term gain modeled: ${formatCurrency(eligibleGain)}.`,
+      `Tax year ${specialTax.effectiveTaxYear} annual deduction: ${formatCurrency(annualDeduction)}.`,
+      `Taxable Washington capital gain: ${formatCurrency(washingtonTaxableGain)}.`,
+    ];
+
+    rateRows.forEach((row) => {
+      explanationParts.push(
+        `${row.label} at ${formatPercent(row.rate)}: ${formatCurrency(row.tax)}.`,
+      );
+    });
+
+    explanationParts.push(specialTax.simplifiedEstimateWarning);
+
+    return {
+      state,
+      taxableAmount: washingtonTaxableGain,
+      annualDeduction,
+      rate,
+      stateTax,
+      localTax,
+      totalStateAndLocalTax: stateTax + localTax,
+      explanation: explanationParts.join(" "),
+      modelStatus: state.modelStatus,
+      taxMethodLabel: "Washington capital-gains excise-tax estimate",
+      capitalGainTreatmentLabel: "Washington-allocated long-term gains only",
+      specialTaxDetails: {
+        eligibleGain,
+        annualDeduction,
+        taxableGain: washingtonTaxableGain,
+        rateRows,
+        effectiveTaxYear: specialTax.effectiveTaxYear,
+        source: specialTax.source,
+        lastReviewed: specialTax.lastReviewed,
+      },
+    };
+  } else {
+    stateTax = taxableAmount * rate;
+  }
+
+  const localTax = taxableAmount * inputs.localTaxRate;
+
+  return {
+    state,
+
+    taxableAmount,
+
+    rate,
+
+    stateTax,
+
+    localTax,
+
+    totalStateAndLocalTax: stateTax + localTax,
+
+    explanation,
+
+    modelStatus: state.modelStatus,
+  };
 }
 
 /* =========================================================
 ALLOCATION MANAGEMENT
 ========================================================= */
 
-function loadRiskProfileAllocation(
-profileId
-) {
-
-WealthScopeApp
-.allocationRows =
-AssetHelpers
-.createAllocationFromProfile(
-profileId
-);
-
+function loadRiskProfileAllocation(profileId) {
+  WealthScopeApp.allocationRows =
+    AssetHelpers.createAllocationFromProfile(profileId);
 }
 
 function normalizeCurrentAllocation() {
-
-WealthScopeApp
-.allocationRows =
-AssetHelpers
-.normalizeAllocation(
-WealthScopeApp
-.allocationRows
-);
-
+  WealthScopeApp.allocationRows = AssetHelpers.normalizeAllocation(
+    WealthScopeApp.allocationRows,
+  );
 }
 
 function getAllocationTotal() {
-
-return AssetHelpers
-.getAllocationTotal(
-WealthScopeApp
-.allocationRows
-);
-
+  return AssetHelpers.getAllocationTotal(WealthScopeApp.allocationRows);
 }
 
 function getNormalizedAllocation() {
-
-return AssetHelpers
-.normalizeAllocation(
-WealthScopeApp
-.allocationRows
-);
-
+  return AssetHelpers.normalizeAllocation(WealthScopeApp.allocationRows);
 }
 
 function calculateBlendedPortfolioAssumptions() {
-
-return AssetHelpers
-.calculateBlendedAssumptions(
-WealthScopeApp
-.allocationRows
-);
-
+  return AssetHelpers.calculateBlendedAssumptions(
+    WealthScopeApp.allocationRows,
+  );
 }
 
 /* =========================================================
 MARGINAL TAX RATE HELPERS
 ========================================================= */
 
-function getOrdinaryMarginalRate(
-inputs,
-additionalIncome = 0
-) {
+function getOrdinaryMarginalRate(inputs, additionalIncome = 0) {
+  const status = getFederalStatus(inputs.filingStatus);
 
-const status =
-getFederalStatus(
-inputs.filingStatus
-);
+  const deduction = determineFederalDeduction(inputs);
 
-const deduction =
-determineFederalDeduction(
-inputs
-);
+  const taxableIncome = Math.max(
+    0,
+    inputs.otherIncome + additionalIncome - deduction,
+  );
 
-const taxableIncome =
-Math.max(
-0,
-inputs.otherIncome
-+
-additionalIncome
--
-deduction
-);
+  const result = calculateProgressiveTax(
+    taxableIncome,
+    status.ordinaryIncomeBrackets,
+  );
 
-const result =
-calculateProgressiveTax(
-taxableIncome,
-status
-.ordinaryIncomeBrackets
-);
-
-return result.marginalRate;
-
+  return result.marginalRate;
 }
 
-function getCapitalGainMarginalRate(
-inputs,
-additionalGain = 1
-) {
+function getCapitalGainMarginalRate(inputs, additionalGain = 1) {
+  const status = getFederalStatus(inputs.filingStatus);
 
-const status =
-getFederalStatus(
-inputs.filingStatus
-);
+  const deduction = determineFederalDeduction(inputs);
 
-const deduction =
-determineFederalDeduction(
-inputs
-);
+  const ordinaryTaxableIncome = Math.max(0, inputs.otherIncome - deduction);
 
-const ordinaryTaxableIncome =
-Math.max(
-0,
-inputs.otherIncome
--
-deduction
-);
+  const result = calculateLongTermCapitalGainTax(
+    Math.max(1, additionalGain),
+    ordinaryTaxableIncome,
+    inputs.filingStatus,
+  );
 
-const result =
-calculateLongTermCapitalGainTax(
-Math.max(
-1,
-additionalGain
-),
-ordinaryTaxableIncome,
-inputs.filingStatus
-);
+  if (result.totalTax === 0) {
+    return 0;
+  }
 
-if (
-result.totalTax === 0
-) {
-return 0;
-}
-
-return (
-result.totalTax
-/
-Math.max(
-1,
-additionalGain
-)
-);
-
+  return result.totalTax / Math.max(1, additionalGain);
 }
 
 /* =========================================================
 ASSET INCOME TAX ESTIMATION
 ========================================================= */
 
-function estimateAssetIncomeTaxes({
-asset,
-grossIncome,
-inputs,
-state
-}) {
+function estimateAssetIncomeTaxes({ asset, grossIncome, inputs, state }) {
+  const ordinaryFederalRate = getOrdinaryMarginalRate(inputs, grossIncome);
 
-const ordinaryFederalRate =
-getOrdinaryMarginalRate(
-inputs,
-grossIncome
-);
+  const capitalGainRate = getCapitalGainMarginalRate(inputs, grossIncome);
 
-const capitalGainRate =
-getCapitalGainMarginalRate(
-inputs,
-grossIncome
-);
+  const stateRate =
+    inputs.stateRateOverride !== null
+      ? inputs.stateRateOverride
+      : state.planningRate;
 
-const stateRate =
-inputs.stateRateOverride !== null
-? inputs.stateRateOverride
-: state.planningRate;
+  let federalTax = 0;
 
-let federalTax = 0;
+  let stateTax = 0;
 
-let stateTax = 0;
+  const taxType = asset.taxType;
 
-const taxType =
-asset.taxType;
+  if (taxType === "ordinary") {
+    federalTax = grossIncome * ordinaryFederalRate;
 
-if (
-taxType ===
-"ordinary"
-) {
+    stateTax = grossIncome * stateRate;
+  }
 
-federalTax =
-  grossIncome
-  *
-  ordinaryFederalRate;
+  if (taxType === "qualifiedDividend") {
+    federalTax = grossIncome * capitalGainRate;
 
-stateTax =
-  grossIncome
-  *
-  stateRate;
+    stateTax = grossIncome * stateRate;
+  }
 
-}
+  if (taxType === "mixedDividend") {
+    const qualifiedShare = Number.isFinite(asset.qualifiedDividendShare)
+      ? asset.qualifiedDividendShare
+      : 0.8;
 
-if (
-taxType ===
-"qualifiedDividend"
-) {
+    const qualifiedIncome = grossIncome * qualifiedShare;
 
-federalTax =
-  grossIncome
-  *
-  capitalGainRate;
+    const ordinaryIncome = grossIncome - qualifiedIncome;
 
-stateTax =
-  grossIncome
-  *
-  stateRate;
+    federalTax =
+      qualifiedIncome * capitalGainRate + ordinaryIncome * ordinaryFederalRate;
 
-}
+    stateTax = grossIncome * stateRate;
+  }
 
-if (
-taxType ===
-"mixedDividend"
-) {
+  if (taxType === "capitalGain") {
+    federalTax = grossIncome * capitalGainRate;
 
-const qualifiedShare =
-  Number.isFinite(
-    asset
-    .qualifiedDividendShare
-  )
-    ? asset
-      .qualifiedDividendShare
-    : 0.8;
+    stateTax =
+      state.capitalGainTreatment === "exempt" ? 0 : grossIncome * stateRate;
+  }
 
-const qualifiedIncome =
-  grossIncome
-  *
-  qualifiedShare;
+  if (taxType === "treasuryInterest") {
+    federalTax = grossIncome * ordinaryFederalRate;
 
-const ordinaryIncome =
-  grossIncome
-  -
-  qualifiedIncome;
+    stateTax = 0;
+  }
 
-federalTax =
-  qualifiedIncome
-  *
-  capitalGainRate
-  +
-  ordinaryIncome
-  *
-  ordinaryFederalRate;
+  if (taxType === "municipalInterest") {
+    federalTax = 0;
 
-stateTax =
-  grossIncome
-  *
-  stateRate;
-
-}
-
-if (
-taxType ===
-"capitalGain"
-) {
-
-federalTax =
-  grossIncome
-  *
-  capitalGainRate;
-
-stateTax =
-  state
-  .capitalGainTreatment ===
-  "exempt"
-    ? 0
-    : grossIncome
-      *
-      stateRate;
-
-}
-
-if (
-taxType ===
-"treasuryInterest"
-) {
-
-federalTax =
-  grossIncome
-  *
-  ordinaryFederalRate;
-
-stateTax = 0;
-
-}
-
-if (
-taxType ===
-"municipalInterest"
-) {
-
-federalTax = 0;
-
-/*
+    /*
   State exemption depends on issuer.
   WealthScope assumes in-state municipal treatment
   for planning purposes.
 */
 
-stateTax = 0;
+    stateTax = 0;
+  }
 
-}
+  if (taxType === "reitDistribution") {
+    federalTax = grossIncome * ordinaryFederalRate;
 
-if (
-taxType ===
-"reitDistribution"
-) {
+    stateTax = grossIncome * stateRate;
+  }
 
-federalTax =
-  grossIncome
-  *
-  ordinaryFederalRate;
+  if (taxType === "taxDeferred") {
+    federalTax = 0;
 
-stateTax =
-  grossIncome
-  *
-  stateRate;
+    stateTax = 0;
+  }
 
-}
+  if (taxType === "rothTaxFree") {
+    federalTax = 0;
 
-if (
-taxType ===
-"taxDeferred"
-) {
+    stateTax = 0;
+  }
 
-federalTax = 0;
+  const localTax = grossIncome * inputs.localTaxRate;
 
-stateTax = 0;
+  const niitTax = calculateNIIT({
+    investmentIncome: grossIncome,
 
-}
+    modifiedAdjustedGrossIncome: inputs.otherIncome + grossIncome,
 
-if (
-taxType ===
-"rothTaxFree"
-) {
+    filingStatus: inputs.filingStatus,
 
-federalTax = 0;
+    mode: inputs.niitMode,
+  });
 
-stateTax = 0;
+  return {
+    federalTax,
 
-}
+    stateTax,
 
-const localTax =
-grossIncome
-*
-inputs.localTaxRate;
+    localTax,
 
-const niitTax =
-calculateNIIT({
+    niitTax,
 
-  investmentIncome:
-    grossIncome,
-
-  modifiedAdjustedGrossIncome:
-    inputs.otherIncome
-    +
-    grossIncome,
-
-  filingStatus:
-    inputs.filingStatus,
-
-  mode:
-    inputs.niitMode
-
-});
-
-return {
-
-federalTax,
-
-stateTax,
-
-localTax,
-
-niitTax,
-
-totalTax:
-  federalTax
-  +
-  stateTax
-  +
-  localTax
-  +
-  niitTax
-
-};
-
+    totalTax: federalTax + stateTax + localTax + niitTax,
+  };
 }
 
 /* =========================================================
 ALLOCATION INCOME CALCULATION
 ========================================================= */
 
-function calculateAllocationIncome(
-netInvestableAmount,
-inputs
-) {
+function calculateAllocationIncome(netInvestableAmount, inputs) {
+  const state = getSelectedState(inputs.stateCode);
 
-const state =
-getSelectedState(
-inputs.stateCode
-);
+  const normalizedAllocation = getNormalizedAllocation();
 
-const normalizedAllocation =
-getNormalizedAllocation();
+  const rows = normalizedAllocation.map((asset) => {
+    const allocationFraction = asset.allocation / 100;
 
-const rows =
-normalizedAllocation.map(
-asset => {
+    const allocatedAmount = netInvestableAmount * allocationFraction;
 
-    const allocationFraction =
-      asset.allocation
-      /
-      100;
+    const grossIncome = allocatedAmount * asset.incomeYield;
 
-    const allocatedAmount =
-      netInvestableAmount
-      *
-      allocationFraction;
+    const assetFees = allocatedAmount * asset.expenseRatio;
 
-    const grossIncome =
-      allocatedAmount
-      *
-      asset.incomeYield;
+    const taxes = estimateAssetIncomeTaxes({
+      asset,
 
-    const assetFees =
-      allocatedAmount
-      *
-      asset.expenseRatio;
+      grossIncome,
 
-    const taxes =
-      estimateAssetIncomeTaxes({
+      inputs,
 
-        asset,
+      state,
+    });
 
-        grossIncome,
-
-        inputs,
-
-        state
-
-      });
-
-    const netIncome =
-      Math.max(
-        0,
-        grossIncome
-        -
-        taxes.totalTax
-        -
-        assetFees
-      );
-
+    const netIncome = Math.max(0, grossIncome - taxes.totalTax - assetFees);
 
     return {
-
       ...asset,
 
       allocationFraction,
@@ -2094,94 +1092,59 @@ asset => {
 
       grossIncome,
 
-      federalTax:
-        taxes.federalTax,
+      federalTax: taxes.federalTax,
 
-      stateTax:
-        taxes.stateTax,
+      stateTax: taxes.stateTax,
 
-      localTax:
-        taxes.localTax,
+      localTax: taxes.localTax,
 
-      niitTax:
-        taxes.niitTax,
+      niitTax: taxes.niitTax,
 
-      totalTax:
-        taxes.totalTax,
+      totalTax: taxes.totalTax,
 
       assetFees,
 
       netIncome,
 
-      netMonthlyIncome:
-        netIncome
-        /
-        12
-
+      netMonthlyIncome: netIncome / 12,
     };
+  });
 
-  }
-);
+  const totals = rows.reduce(
+    (total, row) => {
+      total.allocatedAmount += row.allocatedAmount;
 
-const totals =
-rows.reduce(
-(
-total,
-row
-) => {
+      total.grossIncome += row.grossIncome;
 
-    total.allocatedAmount +=
-      row.allocatedAmount;
+      total.totalTax += row.totalTax;
 
-    total.grossIncome +=
-      row.grossIncome;
+      total.assetFees += row.assetFees;
 
-    total.totalTax +=
-      row.totalTax;
+      total.netIncome += row.netIncome;
 
-    total.assetFees +=
-      row.assetFees;
+      return total;
+    },
+    {
+      allocatedAmount: 0,
+      grossIncome: 0,
+      totalTax: 0,
+      assetFees: 0,
+      netIncome: 0,
+    },
+  );
 
-    total.netIncome +=
-      row.netIncome;
+  return {
+    rows,
 
-    return total;
+    totals,
 
-  },
-  {
-    allocatedAmount: 0,
-    grossIncome: 0,
-    totalTax: 0,
-    assetFees: 0,
-    netIncome: 0
-  }
-);
+    netMonthlyIncome: totals.netIncome / 12,
 
-return {
+    grossMonthlyIncome: totals.grossIncome / 12,
 
-rows,
-
-totals,
-
-netMonthlyIncome:
-  totals.netIncome
-  /
-  12,
-
-grossMonthlyIncome:
-  totals.grossIncome
-  /
-  12,
-
-portfolioYield:
-  netInvestableAmount > 0
-    ? totals.grossIncome
-      /
-      netInvestableAmount
-    : 0
-
-};
-
+    portfolioYield:
+      netInvestableAmount > 0 ? totals.grossIncome / netInvestableAmount : 0,
+  };
 }
 
 /* =========================================================
@@ -2189,857 +1152,441 @@ MONTHLY PORTFOLIO PROJECTION
 ========================================================= */
 
 function calculateMonthlyProjection({
-initialBalance,
-inputs,
-overrideReturn = null
+  initialBalance,
+  inputs,
+  overrideReturn = null,
 }) {
+  const blended = calculateBlendedPortfolioAssumptions();
 
-const blended =
-calculateBlendedPortfolioAssumptions();
+  const annualReturn =
+    overrideReturn !== null ? overrideReturn : blended.totalReturn;
 
-const annualReturn =
-overrideReturn !== null
-? overrideReturn
-: blended.totalReturn;
+  const annualIncomeYield = blended.incomeYield;
 
-const annualIncomeYield =
-blended.incomeYield;
+  const annualExpenseRatio = blended.expenseRatio;
 
-const annualExpenseRatio =
-blended.expenseRatio;
+  const annualAdvisorFee = inputs.advisorFeeRate;
 
-const annualAdvisorFee =
-inputs.advisorFeeRate;
+  const totalAnnualPercentageFee = annualExpenseRatio + annualAdvisorFee;
 
-const totalAnnualPercentageFee =
-annualExpenseRatio
-+
-annualAdvisorFee;
+  const monthlyReturn =
+    Math.pow(Math.max(0.000001, 1 + annualReturn), 1 / 12) - 1;
 
-const monthlyReturn =
-Math.pow(
-Math.max(
-0.000001,
-1
-+
-annualReturn
-),
-1
-/
-12
-)
--
-1;
+  const monthlyIncomeYield = annualIncomeYield / 12;
 
-const monthlyIncomeYield =
-annualIncomeYield
-/
-12;
+  const monthlyFeeRate = totalAnnualPercentageFee / 12;
 
-const monthlyFeeRate =
-totalAnnualPercentageFee
-/
-12;
+  const months = inputs.investmentYears * 12;
 
-const months =
-inputs.investmentYears
-*
-12;
+  const ordinaryTaxRate = getOrdinaryMarginalRate(inputs);
 
-const ordinaryTaxRate =
-getOrdinaryMarginalRate(
-inputs
-);
+  const capitalGainRate = getCapitalGainMarginalRate(inputs, 10000);
 
-const capitalGainRate =
-getCapitalGainMarginalRate(
-inputs,
-10000
-);
+  const state = getSelectedState(inputs.stateCode);
 
-const state =
-getSelectedState(
-inputs.stateCode
-);
+  const stateRate =
+    inputs.stateRateOverride !== null
+      ? inputs.stateRateOverride
+      : state.planningRate;
 
-const stateRate =
-inputs.stateRateOverride !== null
-? inputs.stateRateOverride
-: state.planningRate;
+  const blendedIncomeTaxRate =
+    ordinaryTaxRate * 0.55 +
+    capitalGainRate * 0.45 +
+    stateRate +
+    inputs.localTaxRate;
 
-const blendedIncomeTaxRate =
-ordinaryTaxRate
-*
-0.55
-+
-capitalGainRate
-*
-0.45
-+
-stateRate
-+
-inputs.localTaxRate;
+  let balance = Math.max(0, initialBalance);
 
-let balance =
-Math.max(
-0,
-initialBalance
-);
+  let costBasis = Math.max(0, initialBalance);
 
-let costBasis =
-Math.max(
-0,
-initialBalance
-);
+  let totalContributions = 0;
 
-let totalContributions = 0;
+  let totalGrossGrowth = 0;
 
-let totalGrossGrowth = 0;
+  let totalIncome = 0;
 
-let totalIncome = 0;
+  let totalFees = 0;
 
-let totalFees = 0;
+  let totalTaxDrag = 0;
 
-let totalTaxDrag = 0;
+  let currentMonthlyContribution = inputs.monthlyContribution;
 
-let currentMonthlyContribution =
-inputs.monthlyContribution;
+  let yearStartingBalance = balance;
 
-let yearStartingBalance =
-balance;
+  let yearContributions = 0;
 
-let yearContributions = 0;
+  let yearGrowth = 0;
 
-let yearGrowth = 0;
+  let yearIncome = 0;
 
-let yearIncome = 0;
+  let yearFees = 0;
 
-let yearFees = 0;
+  let yearTaxDrag = 0;
 
-let yearTaxDrag = 0;
+  const schedule = [];
 
-const schedule = [];
+  for (let month = 1; month <= months; month++) {
+    balance += currentMonthlyContribution;
 
-for (
-let month = 1;
-month <= months;
-month++
-) {
+    costBasis += currentMonthlyContribution;
 
-balance +=
-  currentMonthlyContribution;
+    totalContributions += currentMonthlyContribution;
 
-costBasis +=
-  currentMonthlyContribution;
+    yearContributions += currentMonthlyContribution;
 
-totalContributions +=
-  currentMonthlyContribution;
+    const monthlyGrossReturn = balance * monthlyReturn;
 
-yearContributions +=
-  currentMonthlyContribution;
+    const monthlyIncome = balance * monthlyIncomeYield;
 
-
-const monthlyGrossReturn =
-  balance
-  *
-  monthlyReturn;
-
-const monthlyIncome =
-  balance
-  *
-  monthlyIncomeYield;
-
-/*
+    /*
   The total return already includes the income yield.
   Monthly income is tracked for reporting but is not
   added a second time.
 */
 
-const monthlyFee =
-  balance
-  *
-  monthlyFeeRate
-  +
-  inputs.additionalAnnualFee
-  /
-  12;
+    const monthlyFee =
+      balance * monthlyFeeRate + inputs.additionalAnnualFee / 12;
 
-const monthlyTaxDrag =
-  Math.max(
-    0,
-    monthlyIncome
-    *
-    Math.max(
+    const monthlyTaxDrag = Math.max(
       0,
-      blendedIncomeTaxRate
-    )
-  );
+      monthlyIncome * Math.max(0, blendedIncomeTaxRate),
+    );
 
-balance =
-  Math.max(
-    0,
-    balance
-    +
-    monthlyGrossReturn
-    -
-    monthlyFee
-    -
-    monthlyTaxDrag
-  );
+    balance = Math.max(
+      0,
+      balance + monthlyGrossReturn - monthlyFee - monthlyTaxDrag,
+    );
 
-/*
+    /*
   Reinvested after-tax distributions increase basis.
 */
 
-costBasis +=
-  Math.max(
-    0,
-    monthlyIncome
-    -
-    monthlyTaxDrag
-  );
+    costBasis += Math.max(0, monthlyIncome - monthlyTaxDrag);
 
+    totalGrossGrowth += monthlyGrossReturn;
 
-totalGrossGrowth +=
-  monthlyGrossReturn;
+    totalIncome += monthlyIncome;
 
-totalIncome +=
-  monthlyIncome;
+    totalFees += monthlyFee;
 
-totalFees +=
-  monthlyFee;
+    totalTaxDrag += monthlyTaxDrag;
 
-totalTaxDrag +=
-  monthlyTaxDrag;
+    yearGrowth += monthlyGrossReturn;
 
-yearGrowth +=
-  monthlyGrossReturn;
+    yearIncome += monthlyIncome;
 
-yearIncome +=
-  monthlyIncome;
+    yearFees += monthlyFee;
 
-yearFees +=
-  monthlyFee;
+    yearTaxDrag += monthlyTaxDrag;
 
-yearTaxDrag +=
-  monthlyTaxDrag;
+    if (month % 12 === 0) {
+      const year = month / 12;
 
+      const unrealizedGain = Math.max(0, balance - costBasis);
 
-if (
-  month % 12 === 0
-) {
-
-  const year =
-    month
-    /
-    12;
-
-  const unrealizedGain =
-    Math.max(
-      0,
-      balance
-      -
-      costBasis
-    );
-
-  const liquidationFederalTax =
-    calculateLongTermCapitalGainTax(
-      unrealizedGain,
-      Math.max(
-        0,
-        inputs.otherIncome
-        -
-        determineFederalDeduction(
-          inputs
-        )
-      ),
-      inputs.filingStatus
-    )
-    .totalTax;
-
-  const liquidationStateTax =
-    state.taxMethod ===
-    "none"
-      ? 0
-      : unrealizedGain
-        *
-        stateRate;
-
-  const liquidationNIIT =
-    calculateNIIT({
-
-      investmentIncome:
+      const liquidationFederalTax = calculateLongTermCapitalGainTax(
         unrealizedGain,
-
-      modifiedAdjustedGrossIncome:
-        inputs.otherIncome
-        +
-        unrealizedGain,
-
-      filingStatus:
+        Math.max(0, inputs.otherIncome - determineFederalDeduction(inputs)),
         inputs.filingStatus,
+      ).totalTax;
 
-      mode:
-        inputs.niitMode
+      const liquidationStateTax =
+        state.taxMethod === "none" ? 0 : unrealizedGain * stateRate;
 
-    });
+      const liquidationNIIT = calculateNIIT({
+        investmentIncome: unrealizedGain,
 
-  const liquidationTax =
-    liquidationFederalTax
-    +
-    liquidationStateTax
-    +
-    liquidationNIIT;
+        modifiedAdjustedGrossIncome: inputs.otherIncome + unrealizedGain,
 
-  const netLiquidationValue =
-    Math.max(
-      0,
-      balance
-      -
-      liquidationTax
-    );
+        filingStatus: inputs.filingStatus,
 
-  const inflationAdjustedValue =
-    netLiquidationValue
-    /
-    Math.pow(
-      1
-      +
-      inputs.inflationRate,
-      year
-    );
+        mode: inputs.niitMode,
+      });
 
+      const liquidationTax =
+        liquidationFederalTax + liquidationStateTax + liquidationNIIT;
 
-  schedule.push({
+      const netLiquidationValue = Math.max(0, balance - liquidationTax);
 
-    year,
+      const inflationAdjustedValue =
+        netLiquidationValue / Math.pow(1 + inputs.inflationRate, year);
 
-    startingBalance:
-      yearStartingBalance,
+      schedule.push({
+        year,
 
-    contributions:
-      yearContributions,
+        startingBalance: yearStartingBalance,
 
-    grossGrowth:
-      yearGrowth,
+        contributions: yearContributions,
 
-    income:
-      yearIncome,
+        grossGrowth: yearGrowth,
 
-    fees:
-      yearFees,
+        income: yearIncome,
 
-    taxDrag:
-      yearTaxDrag,
+        fees: yearFees,
 
-    endingBalance:
-      balance,
+        taxDrag: yearTaxDrag,
+
+        endingBalance: balance,
+
+        costBasis,
+
+        unrealizedGain,
+
+        liquidationFederalTax,
+
+        liquidationStateTax,
+
+        liquidationNIIT,
+
+        liquidationTax,
+
+        netLiquidationValue,
+
+        inflationAdjustedValue,
+      });
+
+      yearStartingBalance = balance;
+
+      yearContributions = 0;
+
+      yearGrowth = 0;
+
+      yearIncome = 0;
+
+      yearFees = 0;
+
+      yearTaxDrag = 0;
+
+      currentMonthlyContribution *= 1 + inputs.contributionGrowthRate;
+    }
+  }
+
+  return {
+    blended,
+
+    annualReturn,
+
+    annualIncomeYield,
+
+    annualExpenseRatio,
+
+    balance,
 
     costBasis,
 
-    unrealizedGain,
+    totalContributions,
 
-    liquidationFederalTax,
+    totalGrossGrowth,
 
-    liquidationStateTax,
+    totalIncome,
 
-    liquidationNIIT,
+    totalFees,
 
-    liquidationTax,
+    totalTaxDrag,
 
-    netLiquidationValue,
+    schedule,
 
-    inflationAdjustedValue
-
-  });
-
-
-  yearStartingBalance =
-    balance;
-
-  yearContributions = 0;
-
-  yearGrowth = 0;
-
-  yearIncome = 0;
-
-  yearFees = 0;
-
-  yearTaxDrag = 0;
-
-
-  currentMonthlyContribution *=
-    1
-    +
-    inputs
-    .contributionGrowthRate;
-
-}
-
-}
-
-return {
-
-blended,
-
-annualReturn,
-
-annualIncomeYield,
-
-annualExpenseRatio,
-
-balance,
-
-costBasis,
-
-totalContributions,
-
-totalGrossGrowth,
-
-totalIncome,
-
-totalFees,
-
-totalTaxDrag,
-
-schedule,
-
-finalYear:
-  schedule.at(-1)
-
-};
-
+    finalYear: schedule.at(-1),
+  };
 }
 
 /* =========================================================
 INCOME STRATEGY
 ========================================================= */
 
-function calculateIncomeStrategy(
-principal,
-allocationIncome,
-inputs
-) {
+function calculateIncomeStrategy(principal, allocationIncome, inputs) {
+  const strategy = inputs.incomeStrategy;
 
-const strategy =
-inputs.incomeStrategy;
+  const payoutTaxRate = inputs.payoutTaxRate;
 
-const payoutTaxRate =
-inputs.payoutTaxRate;
+  let grossAnnualIncome = 0;
 
-let grossAnnualIncome = 0;
+  let totalGrossPayout = 0;
 
-let totalGrossPayout = 0;
+  let firstAnnualPayment = 0;
 
-let firstAnnualPayment = 0;
+  let finalAnnualPayment = 0;
 
-let finalAnnualPayment = 0;
+  let note = "";
 
-let note = "";
+  const paymentSeries = [];
 
-const paymentSeries = [];
+  const balanceSeries = [];
 
-const balanceSeries = [];
+  let balance = principal;
 
-let balance =
-principal;
+  if (strategy === "none") {
+    grossAnnualIncome = 0;
 
-if (
-strategy ===
-"none"
-) {
+    totalGrossPayout = 0;
 
-grossAnnualIncome = 0;
-
-totalGrossPayout = 0;
-
-note =
-  "The portfolio is modeled for growth without planned withdrawals.";
-
-}
-
-if (
-strategy ===
-"yieldOnly"
-) {
-
-grossAnnualIncome =
-  allocationIncome
-  .totals
-  .grossIncome;
-
-firstAnnualPayment =
-  grossAnnualIncome;
-
-finalAnnualPayment =
-  grossAnnualIncome;
-
-totalGrossPayout =
-  grossAnnualIncome
-  *
-  inputs.payoutYears;
-
-for (
-  let year = 1;
-  year <= inputs.payoutYears;
-  year++
-) {
-
-  paymentSeries.push(
-    grossAnnualIncome
-  );
-
-  balanceSeries.push(
-    principal
-  );
-
-}
-
-note =
-  "This strategy spends the estimated portfolio distributions while attempting to preserve nominal principal.";
-
-}
-
-if (
-strategy ===
-"safeWithdrawal"
-) {
-
-grossAnnualIncome =
-  principal
-  *
-  inputs.withdrawalRate;
-
-firstAnnualPayment =
-  grossAnnualIncome;
-
-let annualPayment =
-  grossAnnualIncome;
-
-for (
-  let year = 1;
-  year <= inputs.payoutYears;
-  year++
-) {
-
-  balance =
-    Math.max(
-      0,
-      balance
-      *
-      (
-        1
-        +
-        inputs.payoutReturnRate
-      )
-      -
-      annualPayment
-    );
-
-  paymentSeries.push(
-    annualPayment
-  );
-
-  balanceSeries.push(
-    balance
-  );
-
-  totalGrossPayout +=
-    annualPayment;
-
-}
-
-finalAnnualPayment =
-  paymentSeries.at(-1)
-  ||
-  0;
-
-note =
-  `Withdraws ${formatPercent(inputs.withdrawalRate)} of the starting portfolio annually while the remaining balance earns an assumed ${formatPercent(inputs.payoutReturnRate)}.`;
-
-}
-
-if (
-strategy ===
-"fixedDollar"
-) {
-
-grossAnnualIncome =
-  inputs.desiredMonthlyIncome
-  *
-  12;
-
-firstAnnualPayment =
-  grossAnnualIncome;
-
-for (
-  let year = 1;
-  year <= inputs.payoutYears;
-  year++
-) {
-
-  balance =
-    Math.max(
-      0,
-      balance
-      *
-      (
-        1
-        +
-        inputs.payoutReturnRate
-      )
-      -
-      grossAnnualIncome
-    );
-
-  paymentSeries.push(
-    grossAnnualIncome
-  );
-
-  balanceSeries.push(
-    balance
-  );
-
-  totalGrossPayout +=
-    grossAnnualIncome;
-
-}
-
-finalAnnualPayment =
-  grossAnnualIncome;
-
-note =
-  `Targets ${formatCurrency(inputs.desiredMonthlyIncome)} per month before payout taxes.`;
-
-}
-
-if (
-strategy ===
-"fixedPeriodAnnuity"
-) {
-
-const annualRate =
-  inputs.payoutReturnRate;
-
-const years =
-  inputs.payoutYears;
-
-if (
-  annualRate === 0
-) {
-
-  grossAnnualIncome =
-    principal
-    /
-    years;
-
-} else {
-
-  const factor =
-    Math.pow(
-      1
-      +
-      annualRate,
-      years
-    );
-
-  grossAnnualIncome =
-    principal
-    *
-    (
-      annualRate
-      *
-      factor
-    )
-    /
-    (
-      factor
-      -
-      1
-    );
-
-}
-
-firstAnnualPayment =
-  grossAnnualIncome;
-
-finalAnnualPayment =
-  grossAnnualIncome;
-
-for (
-  let year = 1;
-  year <= years;
-  year++
-) {
-
-  balance =
-    Math.max(
-      0,
-      balance
-      *
-      (
-        1
-        +
-        annualRate
-      )
-      -
-      grossAnnualIncome
-    );
-
-  paymentSeries.push(
-    grossAnnualIncome
-  );
-
-  balanceSeries.push(
-    balance
-  );
-
-  totalGrossPayout +=
-    grossAnnualIncome;
-
-}
-
-note =
-  "The payment is calculated to spend principal and assumed investment earnings over the selected payout period.";
-
-}
-
-if (
-strategy ===
-"lotteryInstallments"
-) {
-
-const years =
-  inputs.payoutYears;
-
-const growthRate =
-  inputs.installmentGrowthRate;
-
-const weights =
-  Array.from(
-    {
-      length: years
-    },
-    (
-      unused,
-      index
-    ) =>
-      Math.pow(
-        1
-        +
-        growthRate,
-        index
-      )
-  );
-
-const totalWeight =
-  weights.reduce(
-    (
-      total,
-      weight
-    ) =>
-      total
-      +
-      weight,
-    0
-  );
-
-firstAnnualPayment =
-  principal
-  /
-  totalWeight;
-
-grossAnnualIncome =
-  firstAnnualPayment;
-
-weights.forEach(
-  weight => {
-
-    const payment =
-      firstAnnualPayment
-      *
-      weight;
-
-    paymentSeries.push(
-      payment
-    );
-
-    balanceSeries.push(
-      0
-    );
-
-    totalGrossPayout +=
-      payment;
-
+    note = "The portfolio is modeled for growth without planned withdrawals.";
   }
-);
 
-finalAnnualPayment =
-  paymentSeries.at(-1)
-  ||
-  0;
+  if (strategy === "yieldOnly") {
+    grossAnnualIncome = allocationIncome.totals.grossIncome;
 
-note =
-  `Payments begin at ${formatCurrency(firstAnnualPayment)} and increase ${formatPercent(growthRate)} annually.`;
+    firstAnnualPayment = grossAnnualIncome;
 
-}
+    finalAnnualPayment = grossAnnualIncome;
 
-const netAnnualIncome =
-grossAnnualIncome
-*
-(
-1
--
-payoutTaxRate
-);
+    totalGrossPayout = grossAnnualIncome * inputs.payoutYears;
 
-const grossMonthlyIncome =
-grossAnnualIncome
-/
-12;
+    for (let year = 1; year <= inputs.payoutYears; year++) {
+      paymentSeries.push(grossAnnualIncome);
 
-const netMonthlyIncome =
-netAnnualIncome
-/
-12;
+      balanceSeries.push(principal);
+    }
 
-const totalNetPayout =
-totalGrossPayout
-*
-(
-1
--
-payoutTaxRate
-);
+    note =
+      "This strategy spends the estimated portfolio distributions while attempting to preserve nominal principal.";
+  }
 
-return {
+  if (strategy === "safeWithdrawal") {
+    grossAnnualIncome = principal * inputs.withdrawalRate;
 
-strategy,
+    firstAnnualPayment = grossAnnualIncome;
 
-grossAnnualIncome,
+    let annualPayment = grossAnnualIncome;
 
-netAnnualIncome,
+    for (let year = 1; year <= inputs.payoutYears; year++) {
+      balance = Math.max(
+        0,
+        balance * (1 + inputs.payoutReturnRate) - annualPayment,
+      );
 
-grossMonthlyIncome,
+      paymentSeries.push(annualPayment);
 
-netMonthlyIncome,
+      balanceSeries.push(balance);
 
-firstAnnualPayment,
+      totalGrossPayout += annualPayment;
+    }
 
-finalAnnualPayment,
+    finalAnnualPayment = paymentSeries.at(-1) || 0;
 
-totalGrossPayout,
+    note = `Withdraws ${formatPercent(inputs.withdrawalRate)} of the starting portfolio annually while the remaining balance earns an assumed ${formatPercent(inputs.payoutReturnRate)}.`;
+  }
 
-totalNetPayout,
+  if (strategy === "fixedDollar") {
+    grossAnnualIncome = inputs.desiredMonthlyIncome * 12;
 
-paymentSeries,
+    firstAnnualPayment = grossAnnualIncome;
 
-balanceSeries,
+    for (let year = 1; year <= inputs.payoutYears; year++) {
+      balance = Math.max(
+        0,
+        balance * (1 + inputs.payoutReturnRate) - grossAnnualIncome,
+      );
 
-note
+      paymentSeries.push(grossAnnualIncome);
 
-};
+      balanceSeries.push(balance);
 
+      totalGrossPayout += grossAnnualIncome;
+    }
+
+    finalAnnualPayment = grossAnnualIncome;
+
+    note = `Targets ${formatCurrency(inputs.desiredMonthlyIncome)} per month before payout taxes.`;
+  }
+
+  if (strategy === "fixedPeriodAnnuity") {
+    const annualRate = inputs.payoutReturnRate;
+
+    const years = inputs.payoutYears;
+
+    if (annualRate === 0) {
+      grossAnnualIncome = principal / years;
+    } else {
+      const factor = Math.pow(1 + annualRate, years);
+
+      grossAnnualIncome = (principal * (annualRate * factor)) / (factor - 1);
+    }
+
+    firstAnnualPayment = grossAnnualIncome;
+
+    finalAnnualPayment = grossAnnualIncome;
+
+    for (let year = 1; year <= years; year++) {
+      balance = Math.max(0, balance * (1 + annualRate) - grossAnnualIncome);
+
+      paymentSeries.push(grossAnnualIncome);
+
+      balanceSeries.push(balance);
+
+      totalGrossPayout += grossAnnualIncome;
+    }
+
+    note =
+      "The payment is calculated to spend principal and assumed investment earnings over the selected payout period.";
+  }
+
+  if (strategy === "lotteryInstallments") {
+    const years = inputs.payoutYears;
+
+    const growthRate = inputs.installmentGrowthRate;
+
+    const weights = Array.from(
+      {
+        length: years,
+      },
+      (unused, index) => Math.pow(1 + growthRate, index),
+    );
+
+    const totalWeight = weights.reduce((total, weight) => total + weight, 0);
+
+    firstAnnualPayment = principal / totalWeight;
+
+    grossAnnualIncome = firstAnnualPayment;
+
+    weights.forEach((weight) => {
+      const payment = firstAnnualPayment * weight;
+
+      paymentSeries.push(payment);
+
+      balanceSeries.push(0);
+
+      totalGrossPayout += payment;
+    });
+
+    finalAnnualPayment = paymentSeries.at(-1) || 0;
+
+    note = `Payments begin at ${formatCurrency(firstAnnualPayment)} and increase ${formatPercent(growthRate)} annually.`;
+  }
+
+  const netAnnualIncome = grossAnnualIncome * (1 - payoutTaxRate);
+
+  const grossMonthlyIncome = grossAnnualIncome / 12;
+
+  const netMonthlyIncome = netAnnualIncome / 12;
+
+  const totalNetPayout = totalGrossPayout * (1 - payoutTaxRate);
+
+  return {
+    strategy,
+
+    grossAnnualIncome,
+
+    netAnnualIncome,
+
+    grossMonthlyIncome,
+
+    netMonthlyIncome,
+
+    firstAnnualPayment,
+
+    finalAnnualPayment,
+
+    totalGrossPayout,
+
+    totalNetPayout,
+
+    paymentSeries,
+
+    balanceSeries,
+
+    note,
+  };
 }
 
 /* =========================================================
@@ -3047,533 +1594,256 @@ COMPLETE CALCULATION
 ========================================================= */
 
 function calculateWealthScope() {
+  try {
+    hideStatus();
 
-try {
+    const inputs = collectInputs();
 
-hideStatus();
+    const upfrontFederal = calculateUpfrontFederalTax(inputs);
 
-const inputs =
-  collectInputs();
+    const upfrontState = calculateStateUpfrontTax(inputs, upfrontFederal);
 
-const upfrontFederal =
-  calculateUpfrontFederalTax(
-    inputs
-  );
+    const totalUpfrontTax =
+      upfrontFederal.totalFederalTax + upfrontState.totalStateAndLocalTax;
 
-const upfrontState =
-  calculateStateUpfrontTax(
-    inputs,
-    upfrontFederal
-  );
+    const netInvestableAmount = Math.max(
+      0,
+      inputs.startingAmount - totalUpfrontTax,
+    );
 
-const totalUpfrontTax =
-  upfrontFederal
-  .totalFederalTax
-  +
-  upfrontState
-  .totalStateAndLocalTax;
+    const allocationIncome = calculateAllocationIncome(
+      netInvestableAmount,
+      inputs,
+    );
 
-const netInvestableAmount =
-  Math.max(
-    0,
-    inputs.startingAmount
-    -
-    totalUpfrontTax
-  );
+    const projection = calculateMonthlyProjection({
+      initialBalance: netInvestableAmount,
 
-const allocationIncome =
-  calculateAllocationIncome(
-    netInvestableAmount,
-    inputs
-  );
+      inputs,
+    });
 
-const projection =
-  calculateMonthlyProjection({
+    const finalYear = projection.finalYear;
 
-    initialBalance:
+    if (!finalYear) {
+      throw new Error("Projection did not produce an ending year.");
+    }
+
+    const incomeStrategy = calculateIncomeStrategy(
+      finalYear.netLiquidationValue,
+      allocationIncome,
+      inputs,
+    );
+
+    const scenarios = {
+      conservative: calculateMonthlyProjection({
+        initialBalance: netInvestableAmount,
+
+        inputs,
+
+        overrideReturn: 0.045,
+      }),
+
+      planning: calculateMonthlyProjection({
+        initialBalance: netInvestableAmount,
+
+        inputs,
+
+        overrideReturn: 0.08,
+      }),
+
+      speculative: calculateMonthlyProjection({
+        initialBalance: netInvestableAmount,
+
+        inputs,
+
+        overrideReturn: 0.15,
+      }),
+    };
+
+    WealthScopeApp.latestCalculation = {
+      inputs,
+
+      upfrontFederal,
+
+      upfrontState,
+
+      totalUpfrontTax,
+
       netInvestableAmount,
 
-    inputs
+      allocationIncome,
 
-  });
+      projection,
 
-const finalYear =
-  projection.finalYear;
+      incomeStrategy,
 
-if (!finalYear) {
+      scenarios,
+    };
 
-  throw new Error(
-    "Projection did not produce an ending year."
-  );
+    WealthScopeApp.latestSchedule = projection.schedule;
 
-}
+    renderCalculation(WealthScopeApp.latestCalculation);
 
-const incomeStrategy =
-  calculateIncomeStrategy(
-    finalYear
-    .netLiquidationValue,
-    allocationIncome,
-    inputs
-  );
+    return WealthScopeApp.latestCalculation;
+  } catch (error) {
+    handleApplicationError(error);
 
-const scenarios = {
-
-  conservative:
-    calculateMonthlyProjection({
-
-      initialBalance:
-        netInvestableAmount,
-
-      inputs,
-
-      overrideReturn:
-        0.045
-
-    }),
-
-  planning:
-    calculateMonthlyProjection({
-
-      initialBalance:
-        netInvestableAmount,
-
-      inputs,
-
-      overrideReturn:
-        0.08
-
-    }),
-
-  speculative:
-    calculateMonthlyProjection({
-
-      initialBalance:
-        netInvestableAmount,
-
-      inputs,
-
-      overrideReturn:
-        0.15
-
-    })
-
-};
-
-
-WealthScopeApp
-.latestCalculation = {
-
-  inputs,
-
-  upfrontFederal,
-
-  upfrontState,
-
-  totalUpfrontTax,
-
-  netInvestableAmount,
-
-  allocationIncome,
-
-  projection,
-
-  incomeStrategy,
-
-  scenarios
-
-};
-
-
-WealthScopeApp
-.latestSchedule =
-  projection.schedule;
-
-
-renderCalculation(
-  WealthScopeApp
-  .latestCalculation
-);
-
-
-return (
-  WealthScopeApp
-  .latestCalculation
-);
-
-} catch (error) {
-
-handleApplicationError(
-  error
-);
-
-return null;
-
-}
-
+    return null;
+  }
 }
 
 /* =========================================================
 PRIMARY KPI RENDERING
 ========================================================= */
 
-function renderPrimaryKPIs(
-calculation
-) {
+function renderPrimaryKPIs(calculation) {
+  const finalYear = calculation.projection.finalYear;
 
-const finalYear =
-calculation
-.projection
-.finalYear;
+  setText(
+    "netInvestableValue",
+    formatCurrency(calculation.netInvestableAmount),
+  );
 
-setText(
-"netInvestableValue",
-formatCurrency(
-calculation
-.netInvestableAmount
-)
-);
+  setText("endingPortfolioValue", formatCurrency(finalYear.endingBalance));
 
-setText(
-"endingPortfolioValue",
-formatCurrency(
-finalYear
-.endingBalance
-)
-);
+  setText("netLiquidationValue", formatCurrency(finalYear.netLiquidationValue));
 
-setText(
-"netLiquidationValue",
-formatCurrency(
-finalYear
-.netLiquidationValue
-)
-);
-
-setText(
-"realValue",
-formatCurrency(
-finalYear
-.inflationAdjustedValue
-)
-);
-
+  setText("realValue", formatCurrency(finalYear.inflationAdjustedValue));
 }
 
 /* =========================================================
 OVERVIEW RENDERING
 ========================================================= */
 
-function renderOverview(
-calculation
-) {
+function renderOverview(calculation) {
+  const income = calculation.incomeStrategy;
 
-const income =
-calculation
-.incomeStrategy;
+  const projection = calculation.projection;
 
-const projection =
-calculation
-.projection;
+  const finalYear = projection.finalYear;
 
-const finalYear =
-projection
-.finalYear;
+  setText("firstYearNetIncome", formatCurrency(income.netAnnualIncome));
 
-setText(
-"firstYearNetIncome",
-formatCurrency(
-income
-.netAnnualIncome
-)
-);
+  setText("grossMonthlyIncome", formatCurrency(income.grossMonthlyIncome));
 
-setText(
-"grossMonthlyIncome",
-formatCurrency(
-income
-.grossMonthlyIncome
-)
-);
+  setText("netMonthlyIncome", formatCurrency(income.netMonthlyIncome));
 
-setText(
-"netMonthlyIncome",
-formatCurrency(
-income
-.netMonthlyIncome
-)
-);
+  setText(
+    "portfolioYield",
+    formatPercent(calculation.allocationIncome.portfolioYield),
+  );
 
-setText(
-"portfolioYield",
-formatPercent(
-calculation
-.allocationIncome
-.portfolioYield
-)
-);
+  setText(
+    "annualIncomeTax",
+    formatCurrency(
+      Math.max(0, income.grossAnnualIncome - income.netAnnualIncome),
+    ),
+  );
 
-setText(
-"annualIncomeTax",
-formatCurrency(
-Math.max(
-0,
-income
-.grossAnnualIncome
--
-income
-.netAnnualIncome
-)
-)
-);
+  setText("overviewUpfrontTaxes", formatCurrency(calculation.totalUpfrontTax));
 
-setText(
-"overviewUpfrontTaxes",
-formatCurrency(
-calculation
-.totalUpfrontTax
-)
-);
+  setText("overviewFees", formatCurrency(projection.totalFees));
 
-setText(
-"overviewFees",
-formatCurrency(
-projection
-.totalFees
-)
-);
+  setText("overviewTaxDrag", formatCurrency(projection.totalTaxDrag));
 
-setText(
-"overviewTaxDrag",
-formatCurrency(
-projection
-.totalTaxDrag
-)
-);
+  setText("overviewLiquidationTax", formatCurrency(finalYear.liquidationTax));
 
-setText(
-"overviewLiquidationTax",
-formatCurrency(
-finalYear
-.liquidationTax
-)
-);
+  const inflationLoss = Math.max(
+    0,
+    finalYear.netLiquidationValue - finalYear.inflationAdjustedValue,
+  );
 
-const inflationLoss =
-Math.max(
-0,
-finalYear
-.netLiquidationValue
--
-finalYear
-.inflationAdjustedValue
-);
+  setText("overviewInflationLoss", formatCurrency(inflationLoss));
 
-setText(
-"overviewInflationLoss",
-formatCurrency(
-inflationLoss
-)
-);
-
-renderOverviewGrowthChart(
-calculation
-);
-
+  renderOverviewGrowthChart(calculation);
 }
 
 /* =========================================================
 ALLOCATION TABLE AND SUMMARY
 ========================================================= */
 
-function renderAllocationSummary(
-calculation
-) {
+function renderAllocationSummary(calculation) {
+  const blended = calculation.projection.blended;
 
-const blended =
-calculation
-.projection
-.blended;
+  const allocationIncome = calculation.allocationIncome;
 
-const allocationIncome =
-calculation
-.allocationIncome;
+  const allocationTotal = getAllocationTotal();
 
-const allocationTotal =
-getAllocationTotal();
+  setText("allocationPercentTotal", `${allocationTotal.toFixed(1)}%`);
 
-setText(
-"allocationPercentTotal",
-`${allocationTotal.toFixed(1)}%`
-);
+  const totalLine = getElement("allocationPercentTotal")?.parentElement;
 
-const totalLine =
-getElement(
-"allocationPercentTotal"
-)
-?.parentElement;
+  if (totalLine) {
+    totalLine.classList.toggle(
+      "is-invalid",
+      Math.abs(allocationTotal - 100) > 0.05,
+    );
+  }
 
-if (totalLine) {
+  setText("blendedReturn", formatPercent(blended.totalReturn));
 
-totalLine.classList.toggle(
-  "is-invalid",
-  Math.abs(
-    allocationTotal
-    -
-    100
-  )
-  >
-  0.05
-);
+  setText("blendedYield", formatPercent(blended.incomeYield));
 
+  setText("blendedExpenseRatio", formatPercent(blended.expenseRatio, 2));
+
+  const taxEfficiency =
+    allocationIncome.totals.grossIncome > 0
+      ? 1 -
+        allocationIncome.totals.totalTax / allocationIncome.totals.grossIncome
+      : 1;
+
+  let efficiencyLabel = "High";
+
+  if (taxEfficiency < 0.65) {
+    efficiencyLabel = "Low";
+  } else if (taxEfficiency < 0.82) {
+    efficiencyLabel = "Moderate";
+  }
+
+  setText("taxEfficiencyScore", efficiencyLabel);
+
+  setText(
+    "allocationGrossIncome",
+    formatCurrency(allocationIncome.totals.grossIncome),
+  );
+
+  setText(
+    "allocationIncomeTax",
+    formatCurrency(allocationIncome.totals.totalTax),
+  );
+
+  setText("allocationFees", formatCurrency(allocationIncome.totals.assetFees));
+
+  setText(
+    "allocationNetIncome",
+    formatCurrency(allocationIncome.totals.netIncome),
+  );
+
+  renderAllocationTable(calculation);
+
+  renderAllocationPieChart(calculation);
 }
 
-setText(
-"blendedReturn",
-formatPercent(
-blended
-.totalReturn
-)
-);
+function renderAllocationTable(calculation) {
+  const body = getElement("allocationTableBody");
 
-setText(
-"blendedYield",
-formatPercent(
-blended
-.incomeYield
-)
-);
+  if (!body) {
+    return;
+  }
 
-setText(
-"blendedExpenseRatio",
-formatPercent(
-blended
-.expenseRatio,
-2
-)
-);
+  const normalized = getNormalizedAllocation();
 
-const taxEfficiency =
-allocationIncome
-.totals
-.grossIncome > 0
-? 1
--
-(
-allocationIncome
-.totals
-.totalTax
-/
-allocationIncome
-.totals
-.grossIncome
-)
-: 1;
+  const incomeById = new Map(
+    calculation.allocationIncome.rows.map((row) => [row.id, row]),
+  );
 
-let efficiencyLabel =
-"High";
+  body.innerHTML = normalized
+    .map((asset) => {
+      const income = incomeById.get(asset.id);
 
-if (taxEfficiency < 0.65) {
-efficiencyLabel = "Low";
-} else if (
-taxEfficiency < 0.82
-) {
-efficiencyLabel = "Moderate";
-}
+      const removable = asset.isCustom;
 
-setText(
-"taxEfficiencyScore",
-efficiencyLabel
-);
-
-setText(
-"allocationGrossIncome",
-formatCurrency(
-allocationIncome
-.totals
-.grossIncome
-)
-);
-
-setText(
-"allocationIncomeTax",
-formatCurrency(
-allocationIncome
-.totals
-.totalTax
-)
-);
-
-setText(
-"allocationFees",
-formatCurrency(
-allocationIncome
-.totals
-.assetFees
-)
-);
-
-setText(
-"allocationNetIncome",
-formatCurrency(
-allocationIncome
-.totals
-.netIncome
-)
-);
-
-renderAllocationTable(
-calculation
-);
-
-renderAllocationPieChart(
-calculation
-);
-
-}
-
-function renderAllocationTable(
-calculation
-) {
-
-const body =
-getElement(
-"allocationTableBody"
-);
-
-if (!body) {
-return;
-}
-
-const normalized =
-getNormalizedAllocation();
-
-const incomeById =
-new Map(
-calculation
-.allocationIncome
-.rows
-.map(
-row => [
-row.id,
-row
-]
-)
-);
-
-body.innerHTML =
-normalized
-.map(
-asset => {
-
-    const income =
-      incomeById.get(
-        asset.id
-      );
-
-    const removable =
-      asset.isCustom;
-
-    return `
+      return `
       <tr data-asset-id="${escapeHtml(asset.id)}">
 
         <td class="asset-name-cell">
@@ -3604,58 +1874,31 @@ asset => {
         </td>
 
         <td>
-          ${formatCurrency(
-            income
-            ?.allocatedAmount
-            ||
-            0
-          )}
+          ${formatCurrency(income?.allocatedAmount || 0)}
         </td>
 
         <td>
-          ${formatPercent(
-            asset.totalReturn
-          )}
+          ${formatPercent(asset.totalReturn)}
         </td>
 
         <td>
-          ${formatPercent(
-            asset.incomeYield
-          )}
+          ${formatPercent(asset.incomeYield)}
         </td>
 
         <td>
-          ${formatPercent(
-            asset.expenseRatio,
-            2
-          )}
+          ${formatPercent(asset.expenseRatio, 2)}
         </td>
 
         <td>
-          ${formatCurrency(
-            income
-            ?.grossIncome
-            ||
-            0
-          )}
+          ${formatCurrency(income?.grossIncome || 0)}
         </td>
 
         <td class="negative">
-          ${formatCurrency(
-            income
-            ?.totalTax
-            ||
-            0
-          )}
+          ${formatCurrency(income?.totalTax || 0)}
         </td>
 
         <td class="positive">
-          ${formatCurrency(
-            income
-            ?.netIncome
-            ||
-            0
-          )}
+          ${formatCurrency(income?.netIncome || 0)}
         </td>
 
         <td>
@@ -3679,442 +1922,187 @@ asset => {
 
       </tr>
     `;
+    })
+    .join("");
 
-  }
-)
-.join("");
+  body.querySelectorAll(".allocation-input").forEach((input) => {
+    const updateAllocation = debounce((assetId, allocation) => {
+      updateAllocationValue(assetId, allocation);
+    }, 240);
 
-body
-.querySelectorAll(
-".allocation-input"
-)
-.forEach(
-input => {
+    input.addEventListener("input", (event) => {
+      const target = event.currentTarget;
 
-  const updateAllocation =
-    debounce(
-      (
-        assetId,
-        allocation
-      ) => {
+      updateAllocation(target.dataset.assetId, Number(target.value) || 0);
+    });
+  });
 
-        updateAllocationValue(
-          assetId,
-          allocation
-        );
+  body.querySelectorAll("[data-remove-asset]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      removeCustomAsset(event.currentTarget.dataset.removeAsset);
+    });
+  });
+}
 
-      },
-      240
-    );
-
-  input.addEventListener(
-    "input",
-    event => {
-
-      const target =
-        event.currentTarget;
-
-      updateAllocation(
-        target
-        .dataset
-        .assetId,
-        Number(
-          target.value
-        )
-        ||
-        0
-      );
-
-    }
+function updateAllocationValue(assetId, allocation) {
+  WealthScopeApp.allocationRows = WealthScopeApp.allocationRows.map((row) =>
+    row.id === assetId
+      ? {
+          ...row,
+          allocation: clamp(allocation, 0, 100),
+        }
+      : row,
   );
 
+  setRiskProfileToCustom();
+
+  calculateWealthScope();
 }
 
-);
-
-body
-.querySelectorAll(
-"[data-remove-asset]"
-)
-.forEach(
-button => {
-
-  button.addEventListener(
-    "click",
-    event => {
-
-      removeCustomAsset(
-        event
-        .currentTarget
-        .dataset
-        .removeAsset
-      );
-
-    }
+function removeCustomAsset(assetId) {
+  WealthScopeApp.allocationRows = WealthScopeApp.allocationRows.filter(
+    (row) => row.id !== assetId,
   );
 
-}
+  normalizeCurrentAllocation();
 
-);
+  setRiskProfileToCustom();
 
-}
-
-function updateAllocationValue(
-assetId,
-allocation
-) {
-
-WealthScopeApp
-.allocationRows =
-WealthScopeApp
-.allocationRows
-.map(
-row =>
-row.id === assetId
-? {
-...row,
-allocation:
-clamp(
-allocation,
-0,
-100
-)
-}
-: row
-);
-
-setRiskProfileToCustom();
-
-calculateWealthScope();
-
-}
-
-function removeCustomAsset(
-assetId
-) {
-
-WealthScopeApp
-.allocationRows =
-WealthScopeApp
-.allocationRows
-.filter(
-row =>
-row.id !== assetId
-);
-
-normalizeCurrentAllocation();
-
-setRiskProfileToCustom();
-
-calculateWealthScope();
-
+  calculateWealthScope();
 }
 
 function setRiskProfileToCustom() {
+  const selector = getElement("riskProfile");
 
-const selector =
-getElement(
-"riskProfile"
-);
-
-if (selector) {
-selector.value = "custom";
-}
-
+  if (selector) {
+    selector.value = "custom";
+  }
 }
 
 /* =========================================================
 TAX VIEW RENDERING
 ========================================================= */
 
-function renderTaxView(
-calculation
-) {
+function renderTaxView(calculation) {
+  const inputs = calculation.inputs;
 
-const inputs =
-calculation.inputs;
+  const federal = calculation.upfrontFederal;
 
-const federal =
-calculation
-.upfrontFederal;
+  const stateResult = calculation.upfrontState;
 
-const stateResult =
-calculation
-.upfrontState;
+  const state = stateResult.state;
 
-const state =
-stateResult.state;
+  setText("federalUpfrontTax", formatCurrency(federal.federalTax));
 
-setText(
-"federalUpfrontTax",
-formatCurrency(
-federal.federalTax
-)
-);
+  setText("stateUpfrontTax", formatCurrency(stateResult.stateTax));
 
-setText(
-"stateUpfrontTax",
-formatCurrency(
-stateResult
-.stateTax
-)
-);
+  setText("localUpfrontTax", formatCurrency(stateResult.localTax));
 
-setText(
-"localUpfrontTax",
-formatCurrency(
-stateResult
-.localTax
-)
-);
+  setText("niitTax", formatCurrency(federal.niitTax));
 
-setText(
-"niitTax",
-formatCurrency(
-federal.niitTax
-)
-);
+  setText("totalUpfrontTax", formatCurrency(calculation.totalUpfrontTax));
 
-setText(
-"totalUpfrontTax",
-formatCurrency(
-calculation
-.totalUpfrontTax
-)
-);
+  const amount = inputs.startingAmount;
 
-const amount =
-inputs.startingAmount;
+  setText(
+    "federalEffectiveRate",
+    `${formatPercent(amount > 0 ? federal.federalTax / amount : 0)} effective`,
+  );
 
-setText(
-"federalEffectiveRate",
-`${
-      formatPercent(
-        amount > 0
-          ? federal.federalTax
-            /
-            amount
-          : 0
-      )
-    } effective`
-);
+  setText(
+    "stateEffectiveRate",
+    `${formatPercent(
+      amount > 0 ? stateResult.stateTax / amount : 0,
+    )} effective`,
+  );
 
-setText(
-"stateEffectiveRate",
-`${
-      formatPercent(
-        amount > 0
-          ? stateResult.stateTax
-            /
-            amount
-          : 0
-      )
-    } effective`
-);
+  setText(
+    "localEffectiveRate",
+    `${formatPercent(
+      amount > 0 ? stateResult.localTax / amount : 0,
+    )} effective`,
+  );
 
-setText(
-"localEffectiveRate",
-`${
-      formatPercent(
-        amount > 0
-          ? stateResult.localTax
-            /
-            amount
-          : 0
-      )
-    } effective`
-);
+  setText(
+    "totalEffectiveTaxRate",
+    `${formatPercent(
+      amount > 0 ? calculation.totalUpfrontTax / amount : 0,
+    )} effective`,
+  );
 
-setText(
-"totalEffectiveTaxRate",
-`${
-      formatPercent(
-        amount > 0
-          ? calculation
-            .totalUpfrontTax
-            /
-            amount
-          : 0
-      )
-    } effective`
-);
+  setText(
+    "federalGrossIncome",
+    formatCurrency(inputs.otherIncome + inputs.startingAmount),
+  );
 
-setText(
-"federalGrossIncome",
-formatCurrency(
-inputs.otherIncome
-+
-inputs.startingAmount
-)
-);
+  setText("federalDeductionUsed", formatCurrency(federal.deduction));
 
-setText(
-"federalDeductionUsed",
-formatCurrency(
-federal.deduction
-)
-);
+  const federalTaxableIncome = Math.max(
+    0,
+    inputs.otherIncome + federal.windfallTaxableIncome - federal.deduction,
+  );
 
-const federalTaxableIncome =
-Math.max(
-0,
-inputs.otherIncome
-+
-federal
-.windfallTaxableIncome
--
-federal
-.deduction
-);
+  setText("federalTaxableIncome", formatCurrency(federalTaxableIncome));
 
-setText(
-"federalTaxableIncome",
-formatCurrency(
-federalTaxableIncome
-)
-);
+  const status = getFederalStatus(inputs.filingStatus);
 
-const status =
-getFederalStatus(
-inputs.filingStatus
-);
+  const bracketResult = calculateProgressiveTax(
+    federalTaxableIncome,
+    status.ordinaryIncomeBrackets,
+  );
 
-const bracketResult =
-calculateProgressiveTax(
-federalTaxableIncome,
-status
-.ordinaryIncomeBrackets
-);
+  setText("federalMarginalRate", formatPercent(bracketResult.marginalRate));
 
-setText(
-"federalMarginalRate",
-formatPercent(
-bracketResult
-.marginalRate
-)
-);
+  setText("federalAverageRate", formatPercent(bracketResult.effectiveRate));
 
-setText(
-"federalAverageRate",
-formatPercent(
-bracketResult
-.effectiveRate
-)
-);
+  renderFederalBracketTable(bracketResult);
 
-renderFederalBracketTable(
-bracketResult
-);
+  setText("stateTaxHeading", `${state.name} tax details`);
 
-setText(
-"stateTaxHeading",
-`${state.name} tax details`
-);
+  setText(
+    "stateTaxMethod",
+    stateResult.taxMethodLabel ||
+      StateData.taxMethods[state.taxMethod]?.name ||
+      state.taxMethod,
+  );
 
-setText(
-"stateTaxMethod",
-stateResult
-.taxMethodLabel
-||
-StateData
-.taxMethods[
-state.taxMethod
-]
-?.name
-||
-state.taxMethod
-);
+  setText(
+    "stateDeduction",
+    formatCurrency(
+      (stateResult.annualDeduction ?? state.standardDeductionEstimate) || 0,
+    ),
+  );
 
-setText(
-"stateDeduction",
-formatCurrency(
-(
-stateResult
-.annualDeduction
-??
-state
-.standardDeductionEstimate
-)
-||
-0
-)
-);
+  setText("stateTaxableIncome", formatCurrency(stateResult.taxableAmount));
 
-setText(
-"stateTaxableIncome",
-formatCurrency(
-stateResult
-.taxableAmount
-)
-);
+  setText(
+    "stateCapitalGainTreatment",
+    stateResult.capitalGainTreatmentLabel ||
+      StateData.capitalGainTreatments[state.capitalGainTreatment]?.name ||
+      state.capitalGainTreatment,
+  );
 
-setText(
-"stateCapitalGainTreatment",
-stateResult
-.capitalGainTreatmentLabel
-||
-StateData
-.capitalGainTreatments[
-state
-.capitalGainTreatment
-]
-?.name
-||
-state
-.capitalGainTreatment
-);
+  setText("stateTaxTotal", formatCurrency(stateResult.stateTax));
 
-setText(
-"stateTaxTotal",
-formatCurrency(
-stateResult
-.stateTax
-)
-);
+  setText("stateExplanation", stateResult.explanation);
 
-setText(
-"stateExplanation",
-stateResult
-.explanation
-);
-
-renderStateBadges(
-state
-);
-
+  renderStateBadges(state);
 }
 
-function renderFederalBracketTable(
-bracketResult
-) {
+function renderFederalBracketTable(bracketResult) {
+  const body = getElement("federalBracketTableBody");
 
-const body =
-getElement(
-"federalBracketTableBody"
-);
+  if (!body) {
+    return;
+  }
 
-if (!body) {
-return;
-}
+  body.innerHTML = bracketResult.rows
+    .filter((row) => row.taxableAmount > 0)
+    .map((row) => {
+      const maximumText =
+        row.maximum === null ? "and above" : formatCurrency(row.maximum);
 
-body.innerHTML =
-bracketResult
-.rows
-.filter(
-row =>
-row.taxableAmount > 0
-)
-.map(
-row => {
-
-    const maximumText =
-      row.maximum === null
-        ? "and above"
-        : formatCurrency(
-            row.maximum
-          );
-
-    return `
+      return `
       <tr>
 
         <td>
@@ -4137,372 +2125,176 @@ row => {
 
       </tr>
     `;
+    })
+    .join("");
+}
 
+function renderStateBadges(state) {
+  const container = getElement("stateRuleBadges");
+
+  if (!container) {
+    return;
   }
-)
-.join("");
 
-}
+  const badges = [
+    StateData.taxMethods[state.taxMethod]?.name,
 
-function renderStateBadges(
-state
-) {
+    StateData.modelStatuses[state.modelStatus]?.name,
 
-const container =
-getElement(
-"stateRuleBadges"
-);
+    state.localIncomeTaxPossible
+      ? "Local tax may apply"
+      : "No modeled local tax",
 
-if (!container) {
-return;
-}
+    state.treasuryInterestStateExempt
+      ? "Treasury interest state-exempt"
+      : "Treasury treatment review",
+  ].filter(Boolean);
 
-const badges = [
+  if (state.specialTax) {
+    badges.push(
+      `Tax year ${state.specialTax.effectiveTaxYear}`,
+      "Tiered long-term gain tax",
+    );
+  }
 
-StateData
-.taxMethods[
-  state.taxMethod
-]
-?.name,
-
-StateData
-.modelStatuses[
-  state.modelStatus
-]
-?.name,
-
-state.localIncomeTaxPossible
-  ? "Local tax may apply"
-  : "No modeled local tax",
-
-state.treasuryInterestStateExempt
-  ? "Treasury interest state-exempt"
-  : "Treasury treatment review"
-
-].filter(Boolean);
-
-if (state.specialTax) {
-badges.push(
-`Tax year ${state.specialTax.effectiveTaxYear}`,
-"Tiered long-term gain tax"
-);
-}
-
-container.innerHTML =
-badges
-.map(
-badge => `         <span class="state-rule-badge">
+  container.innerHTML = badges
+    .map(
+      (badge) => `         <span class="state-rule-badge">
           ${escapeHtml(badge)}         </span>
-      `
-)
-.join("");
-
+      `,
+    )
+    .join("");
 }
 
 /* =========================================================
 INCOME VIEW RENDERING
 ========================================================= */
 
-function renderIncomeView(
-calculation
-) {
+function renderIncomeView(calculation) {
+  const allocationIncome = calculation.allocationIncome;
 
-const allocationIncome =
-calculation
-.allocationIncome;
+  setText(
+    "annualInterestIncome",
+    formatCurrency(
+      sumIncomeByTaxTypes(allocationIncome.rows, [
+        "ordinary",
+        "treasuryInterest",
+        "municipalInterest",
+      ]),
+    ),
+  );
 
-setText(
-"annualInterestIncome",
-formatCurrency(
-sumIncomeByTaxTypes(
-allocationIncome.rows,
-[
-"ordinary",
-"treasuryInterest",
-"municipalInterest"
-]
-)
-)
-);
+  setText(
+    "annualQualifiedDividends",
+    formatCurrency(sumQualifiedDividendIncome(allocationIncome.rows)),
+  );
 
-setText(
-"annualQualifiedDividends",
-formatCurrency(
-sumQualifiedDividendIncome(
-allocationIncome.rows
-)
-)
-);
+  setText(
+    "annualOrdinaryDividends",
+    formatCurrency(sumOrdinaryDividendIncome(allocationIncome.rows)),
+  );
 
-setText(
-"annualOrdinaryDividends",
-formatCurrency(
-sumOrdinaryDividendIncome(
-allocationIncome.rows
-)
-)
-);
+  setText(
+    "annualReitIncome",
+    formatCurrency(
+      sumIncomeByTaxTypes(allocationIncome.rows, ["reitDistribution"]),
+    ),
+  );
 
-setText(
-"annualReitIncome",
-formatCurrency(
-sumIncomeByTaxTypes(
-allocationIncome.rows,
-[
-"reitDistribution"
-]
-)
-)
-);
+  setText(
+    "annualGrossPortfolioIncome",
+    formatCurrency(allocationIncome.totals.grossIncome),
+  );
 
-setText(
-"annualGrossPortfolioIncome",
-formatCurrency(
-allocationIncome
-.totals
-.grossIncome
-)
-);
+  setText(
+    "annualNetPortfolioIncome",
+    formatCurrency(allocationIncome.totals.netIncome),
+  );
 
-setText(
-"annualNetPortfolioIncome",
-formatCurrency(
-allocationIncome
-.totals
-.netIncome
-)
-);
+  setText(
+    "incomeViewNetMonthly",
+    formatCurrency(allocationIncome.netMonthlyIncome),
+  );
 
-setText(
-"incomeViewNetMonthly",
-formatCurrency(
-allocationIncome
-.netMonthlyIncome
-)
-);
+  setText(
+    "incomeViewGrossMonthly",
+    formatCurrency(allocationIncome.grossMonthlyIncome),
+  );
 
-setText(
-"incomeViewGrossMonthly",
-formatCurrency(
-allocationIncome
-.grossMonthlyIncome
-)
-);
+  setText(
+    "incomeViewMonthlyTax",
+    formatCurrency(allocationIncome.totals.totalTax / 12),
+  );
 
-setText(
-"incomeViewMonthlyTax",
-formatCurrency(
-allocationIncome
-.totals
-.totalTax
-/
-12
-)
-);
+  setText(
+    "incomeViewMonthlyFees",
+    formatCurrency(allocationIncome.totals.assetFees / 12),
+  );
 
-setText(
-"incomeViewMonthlyFees",
-formatCurrency(
-allocationIncome
-.totals
-.assetFees
-/
-12
-)
-);
+  const monthlyGoal = calculation.inputs.desiredMonthlyIncome;
 
-const monthlyGoal =
-calculation
-.inputs
-.desiredMonthlyIncome;
+  const coverage =
+    monthlyGoal > 0 ? allocationIncome.netMonthlyIncome / monthlyGoal : 0;
 
-const coverage =
-monthlyGoal > 0
-? allocationIncome
-.netMonthlyIncome
-/
-monthlyGoal
-: 0;
+  setText(
+    "monthlyGoalCoverage",
+    monthlyGoal > 0 ? formatPercent(coverage) : "No goal set",
+  );
 
-setText(
-"monthlyGoalCoverage",
-monthlyGoal > 0
-? formatPercent(
-coverage
-)
-: "No goal set"
-);
+  const progressBar = getElement("monthlyGoalProgressBar");
 
-const progressBar =
-getElement(
-"monthlyGoalProgressBar"
-);
-
-if (progressBar) {
-
-progressBar.style.width =
-  `${clamp(
-    coverage
-    *
-    100,
-    0,
-    100
-  )}%`;
-
-}
-
-renderIncomeByAssetTable(
-allocationIncome
-);
-
-renderIncomeChart(
-calculation
-);
-
-}
-
-function sumIncomeByTaxTypes(
-rows,
-taxTypes
-) {
-
-return rows
-.filter(
-row =>
-taxTypes.includes(
-row.taxType
-)
-)
-.reduce(
-(
-total,
-row
-) =>
-total
-+
-row.grossIncome,
-0
-);
-
-}
-
-function sumQualifiedDividendIncome(
-rows
-) {
-
-return rows.reduce(
-(
-total,
-row
-) => {
-
-  if (
-    row.taxType ===
-    "qualifiedDividend"
-  ) {
-
-    return (
-      total
-      +
-      row.grossIncome
-    );
-
+  if (progressBar) {
+    progressBar.style.width = `${clamp(coverage * 100, 0, 100)}%`;
   }
 
-  if (
-    row.taxType ===
-    "mixedDividend"
-  ) {
+  renderIncomeByAssetTable(allocationIncome);
 
-    return (
-      total
-      +
-      row.grossIncome
-      *
-      (
-        row
-        .qualifiedDividendShare
-        ||
-        0.8
-      )
-    );
+  renderIncomeChart(calculation);
+}
 
+function sumIncomeByTaxTypes(rows, taxTypes) {
+  return rows
+    .filter((row) => taxTypes.includes(row.taxType))
+    .reduce((total, row) => total + row.grossIncome, 0);
+}
+
+function sumQualifiedDividendIncome(rows) {
+  return rows.reduce((total, row) => {
+    if (row.taxType === "qualifiedDividend") {
+      return total + row.grossIncome;
+    }
+
+    if (row.taxType === "mixedDividend") {
+      return total + row.grossIncome * (row.qualifiedDividendShare || 0.8);
+    }
+
+    return total;
+  }, 0);
+}
+
+function sumOrdinaryDividendIncome(rows) {
+  return rows.reduce((total, row) => {
+    if (row.taxType === "mixedDividend") {
+      return (
+        total + row.grossIncome * (1 - (row.qualifiedDividendShare || 0.8))
+      );
+    }
+
+    return total;
+  }, 0);
+}
+
+function renderIncomeByAssetTable(allocationIncome) {
+  const body = getElement("incomeByAssetTableBody");
+
+  if (!body) {
+    return;
   }
 
-  return total;
-
-},
-0
-
-);
-
-}
-
-function sumOrdinaryDividendIncome(
-rows
-) {
-
-return rows.reduce(
-(
-total,
-row
-) => {
-
-  if (
-    row.taxType ===
-    "mixedDividend"
-  ) {
-
-    return (
-      total
-      +
-      row.grossIncome
-      *
-      (
-        1
-        -
-        (
-          row
-          .qualifiedDividendShare
-          ||
-          0.8
-        )
-      )
-    );
-
-  }
-
-  return total;
-
-},
-0
-
-);
-
-}
-
-function renderIncomeByAssetTable(
-allocationIncome
-) {
-
-const body =
-getElement(
-"incomeByAssetTableBody"
-);
-
-if (!body) {
-return;
-}
-
-body.innerHTML =
-allocationIncome
-.rows
-.filter(
-row =>
-row.allocatedAmount > 0
-)
-.map(
-row => ` <tr>
+  body.innerHTML = allocationIncome.rows
+    .filter((row) => row.allocatedAmount > 0)
+    .map(
+      (row) => ` <tr>
 
       <td>
         ${escapeHtml(row.name)}
@@ -4533,237 +2325,115 @@ row => ` <tr>
       </td>
 
     </tr>
-  `
-)
-.join("");
-
+  `,
+    )
+    .join("");
 }
 
 /* =========================================================
 GROWTH SCENARIO RENDERING
 ========================================================= */
 
-function renderGrowthScenarios(
-calculation
-) {
+function renderGrowthScenarios(calculation) {
+  const conservative = calculation.scenarios.conservative.finalYear;
 
-const conservative =
-calculation
-.scenarios
-.conservative
-.finalYear;
+  const planning = calculation.scenarios.planning.finalYear;
 
-const planning =
-calculation
-.scenarios
-.planning
-.finalYear;
+  const speculative = calculation.scenarios.speculative.finalYear;
 
-const speculative =
-calculation
-.scenarios
-.speculative
-.finalYear;
+  setText(
+    "conservativeEndingValue",
+    formatCurrency(conservative.netLiquidationValue),
+  );
 
-setText(
-"conservativeEndingValue",
-formatCurrency(
-conservative
-.netLiquidationValue
-)
-);
+  setText(
+    "conservativeRealValue",
+    `${formatCurrency(conservative.inflationAdjustedValue)} in today's dollars`,
+  );
 
-setText(
-"conservativeRealValue",
-`${
-      formatCurrency(
-        conservative
-        .inflationAdjustedValue
-      )
-    } in today's dollars`
-);
+  setText("planningEndingValue", formatCurrency(planning.netLiquidationValue));
 
-setText(
-"planningEndingValue",
-formatCurrency(
-planning
-.netLiquidationValue
-)
-);
+  setText(
+    "planningRealValue",
+    `${formatCurrency(planning.inflationAdjustedValue)} in today's dollars`,
+  );
 
-setText(
-"planningRealValue",
-`${
-      formatCurrency(
-        planning
-        .inflationAdjustedValue
-      )
-    } in today's dollars`
-);
+  setText(
+    "speculativeEndingValue",
+    formatCurrency(speculative.netLiquidationValue),
+  );
 
-setText(
-"speculativeEndingValue",
-formatCurrency(
-speculative
-.netLiquidationValue
-)
-);
+  setText(
+    "speculativeRealValue",
+    `${formatCurrency(speculative.inflationAdjustedValue)} in today's dollars`,
+  );
 
-setText(
-"speculativeRealValue",
-`${
-      formatCurrency(
-        speculative
-        .inflationAdjustedValue
-      )
-    } in today's dollars`
-);
-
-renderScenarioGrowthChart(
-calculation
-);
-
+  renderScenarioGrowthChart(calculation);
 }
 
 /* =========================================================
 ANNUITY RENDERING
 ========================================================= */
 
-function renderAnnuityView(
-calculation
-) {
+function renderAnnuityView(calculation) {
+  const income = calculation.incomeStrategy;
 
-const income =
-calculation
-.incomeStrategy;
+  const finalValue = calculation.projection.finalYear.netLiquidationValue;
 
-const finalValue =
-calculation
-.projection
-.finalYear
-.netLiquidationValue;
+  setText("lumpSumNetStart", formatCurrency(calculation.netInvestableAmount));
 
-setText(
-"lumpSumNetStart",
-formatCurrency(
-calculation
-.netInvestableAmount
-)
-);
+  setText("lumpSumInvested", formatCurrency(calculation.netInvestableAmount));
 
-setText(
-"lumpSumInvested",
-formatCurrency(
-calculation
-.netInvestableAmount
-)
-);
+  setText("lumpSumEndingValue", formatCurrency(finalValue));
 
-setText(
-"lumpSumEndingValue",
-formatCurrency(
-finalValue
-)
-);
+  setText(
+    "lumpSumAnnualIncome",
+    formatCurrency(calculation.allocationIncome.totals.netIncome),
+  );
 
-setText(
-"lumpSumAnnualIncome",
-formatCurrency(
-calculation
-.allocationIncome
-.totals
-.netIncome
-)
-);
+  setText(
+    "lumpSumMonthlyIncome",
+    formatCurrency(calculation.allocationIncome.netMonthlyIncome),
+  );
 
-setText(
-"lumpSumMonthlyIncome",
-formatCurrency(
-calculation
-.allocationIncome
-.netMonthlyIncome
-)
-);
+  setText("annuityFirstPayment", formatCurrency(income.firstAnnualPayment));
 
-setText(
-"annuityFirstPayment",
-formatCurrency(
-income
-.firstAnnualPayment
-)
-);
+  setText(
+    "annuityFirstAnnualPayment",
+    formatCurrency(income.firstAnnualPayment),
+  );
 
-setText(
-"annuityFirstAnnualPayment",
-formatCurrency(
-income
-.firstAnnualPayment
-)
-);
+  setText(
+    "annuityFirstMonthlyPayment",
+    formatCurrency(
+      (income.firstAnnualPayment * (1 - calculation.inputs.payoutTaxRate)) / 12,
+    ),
+  );
 
-setText(
-"annuityFirstMonthlyPayment",
-formatCurrency(
-income
-.firstAnnualPayment
-*
-(
-1
--
-calculation
-.inputs
-.payoutTaxRate
-)
-/
-12
-)
-);
+  setText(
+    "annuityFinalAnnualPayment",
+    formatCurrency(income.finalAnnualPayment),
+  );
 
-setText(
-"annuityFinalAnnualPayment",
-formatCurrency(
-income
-.finalAnnualPayment
-)
-);
+  setText("annuityTotalNetPayout", formatCurrency(income.totalNetPayout));
 
-setText(
-"annuityTotalNetPayout",
-formatCurrency(
-income
-.totalNetPayout
-)
-);
-
-renderAnnuityChart(
-calculation
-);
-
+  renderAnnuityChart(calculation);
 }
 
 /* =========================================================
 SCHEDULE TABLE
 ========================================================= */
 
-function renderAnnualSchedule(
-calculation
-) {
+function renderAnnualSchedule(calculation) {
+  const body = getElement("annualScheduleTableBody");
 
-const body =
-getElement(
-"annualScheduleTableBody"
-);
+  if (!body) {
+    return;
+  }
 
-if (!body) {
-return;
-}
-
-body.innerHTML =
-calculation
-.projection
-.schedule
-.map(
-row => ` <tr>
+  body.innerHTML = calculation.projection.schedule
+    .map(
+      (row) => ` <tr>
 
       <td>
         ${row.year}
@@ -4814,400 +2484,180 @@ row => ` <tr>
       </td>
 
     </tr>
-  `
-)
-.join("");
-
+  `,
+    )
+    .join("");
 }
 
 /* =========================================================
 CHART HELPERS
 ========================================================= */
 
-function destroyChart(
-chartName
-) {
+function destroyChart(chartName) {
+  const chart = WealthScopeApp.charts[chartName];
 
-const chart =
-WealthScopeApp
-.charts[
-chartName
-];
+  if (chart) {
+    chart.destroy();
 
-if (chart) {
-
-chart.destroy();
-
-WealthScopeApp
-.charts[
-  chartName
-] = null;
-
+    WealthScopeApp.charts[chartName] = null;
+  }
 }
 
-}
+function renderCanvasDoughnut(canvas, rows) {
+  const context = canvas.getContext("2d");
 
-function renderCanvasDoughnut(
-canvas,
-rows
-) {
-
-const context =
-canvas.getContext("2d");
-
-if (!context) {
-return;
-}
-
-const width =
-canvas.clientWidth
-||
-420;
-
-const height =
-canvas.clientHeight
-||
-320;
-
-const pixelRatio =
-window.devicePixelRatio
-||
-1;
-
-canvas.width =
-Math.round(
-width
-*
-pixelRatio
-);
-
-canvas.height =
-Math.round(
-height
-*
-pixelRatio
-);
-
-context.setTransform(
-pixelRatio,
-0,
-0,
-pixelRatio,
-0,
-0
-);
-
-context.clearRect(
-0,
-0,
-width,
-height
-);
-
-const total =
-rows.reduce(
-(
-sum,
-row
-) =>
-sum
-+
-row.allocatedAmount,
-0
-);
-
-if (total <= 0) {
-return;
-}
-
-const centerX =
-width
-/
-2;
-
-const centerY =
-height
-/
-2
--
-10;
-
-const radius =
-Math.max(
-45,
-Math.min(
-width,
-height
-)
-*
-0.30
-);
-
-let angle =
--Math.PI
-/
-2;
-
-rows.forEach(
-(
-row,
-index
-) => {
-
-  const slice =
-    row.allocatedAmount
-    /
-    total
-    *
-    Math.PI
-    *
-    2;
-
-  context.beginPath();
-  context.arc(
-    centerX,
-    centerY,
-    radius,
-    angle,
-    angle
-    +
-    slice
-  );
-  context.arc(
-    centerX,
-    centerY,
-    radius
-    *
-    0.58,
-    angle
-    +
-    slice,
-    angle,
-    true
-  );
-  context.closePath();
-  context.fillStyle =
-    row.color
-    ||
-    WealthScopeApp.colors[
-      index
-      %
-      WealthScopeApp.colors.length
-    ];
-  context.fill();
-  angle += slice;
-
-}
-);
-
-context.fillStyle =
-"#D4E2ED";
-context.font =
-"600 13px system-ui, sans-serif";
-context.textAlign =
-"center";
-context.fillText(
-"Allocation",
-centerX,
-centerY
-+
-4
-);
-
-}
-
-function getChartOptions({
-currencyAxis = true,
-stacked = false
-} = {}) {
-
-return {
-
-responsive: true,
-
-maintainAspectRatio: false,
-
-interaction: {
-  mode: "index",
-  intersect: false
-},
-
-plugins: {
-
-  legend: {
-
-    labels: {
-      color: "#D4E2ED",
-      usePointStyle: true,
-      boxWidth: 8
-    }
-
-  },
-
-  tooltip: {
-
-    callbacks: {
-
-      label(context) {
-
-        const label =
-          context.dataset.label
-          ?
-          `${context.dataset.label}: `
-          :
-          "";
-
-        const value =
-          context.parsed.y
-          ??
-          context.parsed
-          ??
-          0;
-
-        return (
-          label
-          +
-          (
-            currencyAxis
-              ? formatCurrency(
-                  value
-                )
-              : value
-          )
-        );
-
-      }
-
-    }
-
+  if (!context) {
+    return;
   }
 
-},
+  const width = canvas.clientWidth || 420;
 
-scales: {
+  const height = canvas.clientHeight || 320;
 
-  x: {
+  const pixelRatio = window.devicePixelRatio || 1;
 
-    stacked,
+  canvas.width = Math.round(width * pixelRatio);
 
-    ticks: {
-      color: "#9EB3C5"
-    },
+  canvas.height = Math.round(height * pixelRatio);
 
-    grid: {
-      color: "rgba(41, 74, 100, 0.25)"
-    }
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
-  },
+  context.clearRect(0, 0, width, height);
 
-  y: {
+  const total = rows.reduce((sum, row) => sum + row.allocatedAmount, 0);
 
-    stacked,
-
-    ticks: {
-
-      color: "#9EB3C5",
-
-      callback(value) {
-
-        return currencyAxis
-          ? formatCompactCurrency(
-              value
-            )
-          : value;
-
-      }
-
-    },
-
-    grid: {
-      color: "rgba(41, 74, 100, 0.35)"
-    }
-
+  if (total <= 0) {
+    return;
   }
 
+  const centerX = width / 2;
+
+  const centerY = height / 2 - 10;
+
+  const radius = Math.max(45, Math.min(width, height) * 0.3);
+
+  let angle = -Math.PI / 2;
+
+  rows.forEach((row, index) => {
+    const slice = (row.allocatedAmount / total) * Math.PI * 2;
+
+    context.beginPath();
+    context.arc(centerX, centerY, radius, angle, angle + slice);
+    context.arc(centerX, centerY, radius * 0.58, angle + slice, angle, true);
+    context.closePath();
+    context.fillStyle =
+      row.color || WealthScopeApp.colors[index % WealthScopeApp.colors.length];
+    context.fill();
+    angle += slice;
+  });
+
+  context.fillStyle = "#D4E2ED";
+  context.font = "600 13px system-ui, sans-serif";
+  context.textAlign = "center";
+  context.fillText("Allocation", centerX, centerY + 4);
 }
 
-};
+function getChartOptions({ currencyAxis = true, stacked = false } = {}) {
+  return {
+    responsive: true,
 
+    maintainAspectRatio: false,
+
+    interaction: {
+      mode: "index",
+      intersect: false,
+    },
+
+    plugins: {
+      legend: {
+        labels: {
+          color: "#D4E2ED",
+          usePointStyle: true,
+          boxWidth: 8,
+        },
+      },
+
+      tooltip: {
+        callbacks: {
+          label(context) {
+            const label = context.dataset.label
+              ? `${context.dataset.label}: `
+              : "";
+
+            const value = context.parsed.y ?? context.parsed ?? 0;
+
+            return label + (currencyAxis ? formatCurrency(value) : value);
+          },
+        },
+      },
+    },
+
+    scales: {
+      x: {
+        stacked,
+
+        ticks: {
+          color: "#9EB3C5",
+        },
+
+        grid: {
+          color: "rgba(41, 74, 100, 0.25)",
+        },
+      },
+
+      y: {
+        stacked,
+
+        ticks: {
+          color: "#9EB3C5",
+
+          callback(value) {
+            return currencyAxis ? formatCompactCurrency(value) : value;
+          },
+        },
+
+        grid: {
+          color: "rgba(41, 74, 100, 0.35)",
+        },
+      },
+    },
+  };
 }
 
 /* =========================================================
 OVERVIEW CHART
 ========================================================= */
 
-function renderOverviewGrowthChart(
-calculation
-) {
+function renderOverviewGrowthChart(calculation) {
+  const canvas = getElement("overviewGrowthChart");
 
-const canvas =
-getElement(
-"overviewGrowthChart"
-);
+  if (!canvas || typeof Chart === "undefined") {
+    return;
+  }
 
-if (
-!canvas
-||
-typeof Chart ===
-"undefined"
-) {
+  destroyChart("overview");
 
-return;
+  const schedule = calculation.projection.schedule;
 
-}
-
-destroyChart(
-"overview"
-);
-
-const schedule =
-calculation
-.projection
-.schedule;
-
-WealthScopeApp
-.charts
-.overview =
-new Chart(
-canvas,
-{
-
+  WealthScopeApp.charts.overview = new Chart(canvas, {
     type: "line",
 
     data: {
-
-      labels:
-        [
-          0,
-          ...schedule.map(
-            row =>
-              row.year
-          )
-        ],
+      labels: [0, ...schedule.map((row) => row.year)],
 
       datasets: [
-
         {
+          label: "Gross portfolio",
 
-          label:
-            "Gross portfolio",
+          data: [
+            calculation.netInvestableAmount,
 
-          data:
-            [
-              calculation
-              .netInvestableAmount,
+            ...schedule.map((row) => row.endingBalance),
+          ],
 
-              ...schedule.map(
-                row =>
-                  row.endingBalance
-              )
-            ],
+          borderColor: "#79AAFF",
 
-          borderColor:
-            "#79AAFF",
-
-          backgroundColor:
-            "rgba(121,170,255,0.10)",
+          backgroundColor: "rgba(121,170,255,0.10)",
 
           borderWidth: 2.5,
 
@@ -5215,31 +2665,21 @@ canvas,
 
           pointRadius: 0,
 
-          fill: false
-
+          fill: false,
         },
 
         {
+          label: "Net liquidation",
 
-          label:
-            "Net liquidation",
+          data: [
+            calculation.netInvestableAmount,
 
-          data:
-            [
-              calculation
-              .netInvestableAmount,
+            ...schedule.map((row) => row.netLiquidationValue),
+          ],
 
-              ...schedule.map(
-                row =>
-                  row.netLiquidationValue
-              )
-            ],
+          borderColor: "#65E4B1",
 
-          borderColor:
-            "#65E4B1",
-
-          backgroundColor:
-            "rgba(101,228,177,0.08)",
+          backgroundColor: "rgba(101,228,177,0.08)",
 
           borderWidth: 2.5,
 
@@ -5247,28 +2687,19 @@ canvas,
 
           pointRadius: 0,
 
-          fill: false
-
+          fill: false,
         },
 
         {
+          label: "today's dollars",
 
-          label:
-            "today's dollars",
+          data: [
+            calculation.netInvestableAmount,
 
-          data:
-            [
-              calculation
-              .netInvestableAmount,
+            ...schedule.map((row) => row.inflationAdjustedValue),
+          ],
 
-              ...schedule.map(
-                row =>
-                  row.inflationAdjustedValue
-              )
-            ],
-
-          borderColor:
-            "#FFCA70",
+          borderColor: "#FFCA70",
 
           borderWidth: 2,
 
@@ -5276,137 +2707,66 @@ canvas,
 
           pointRadius: 0,
 
-          borderDash: [
-            7,
-            5
-          ],
+          borderDash: [7, 5],
 
-          fill: false
-
-        }
-
-      ]
-
+          fill: false,
+        },
+      ],
     },
 
-    options:
-      getChartOptions()
-
-  }
-);
-
+    options: getChartOptions(),
+  });
 }
 
 /* =========================================================
 ALLOCATION PIE CHART
 ========================================================= */
 
-function renderAllocationPieChart(
-calculation
-) {
+function renderAllocationPieChart(calculation) {
+  const canvas = getElement("allocationPieChart");
 
-const canvas =
-getElement(
-"allocationPieChart"
-);
+  if (!canvas) {
+    return;
+  }
 
-if (
-!canvas
-) {
+  destroyChart("allocation");
 
-return;
+  const rows = calculation.allocationIncome.rows.filter(
+    (row) => row.allocation > 0,
+  );
 
-}
+  if (typeof Chart === "undefined") {
+    renderCanvasDoughnut(canvas, rows);
 
-destroyChart(
-"allocation"
-);
+    return;
+  }
 
-const rows =
-calculation
-.allocationIncome
-.rows
-.filter(
-row =>
-row.allocation > 0
-);
-
-if (
-typeof Chart ===
-"undefined"
-) {
-
-renderCanvasDoughnut(
-canvas,
-rows
-);
-
-return;
-
-}
-
-WealthScopeApp
-.charts
-.allocation =
-new Chart(
-canvas,
-{
-
+  WealthScopeApp.charts.allocation = new Chart(canvas, {
     type: "doughnut",
 
     data: {
-
-      labels:
-        rows.map(
-          row =>
-            row.shortName
-            ||
-            row.name
-        ),
+      labels: rows.map((row) => row.shortName || row.name),
 
       datasets: [
-
         {
+          data: rows.map((row) => row.allocatedAmount),
 
-          data:
-            rows.map(
-              row =>
-                row.allocatedAmount
-            ),
+          backgroundColor: rows.map(
+            (row, index) =>
+              row.color ||
+              WealthScopeApp.colors[index % WealthScopeApp.colors.length],
+          ),
 
-          backgroundColor:
-            rows.map(
-              (
-                row,
-                index
-              ) =>
-                row.color
-                ||
-                WealthScopeApp
-                .colors[
-                  index
-                  %
-                  WealthScopeApp
-                  .colors
-                  .length
-                ]
-            ),
-
-          borderColor:
-            "#0D2134",
+          borderColor: "#0D2134",
 
           borderWidth: 3,
 
-          hoverOffset: 8
-
-        }
-
-      ]
-
+          hoverOffset: 8,
+        },
+      ],
     },
 
     options: {
-
       responsive: true,
 
       maintainAspectRatio: false,
@@ -5414,406 +2774,208 @@ canvas,
       cutout: "58%",
 
       plugins: {
-
         legend: {
-
-          position:
-            "bottom",
+          position: "bottom",
 
           labels: {
+            color: "#D4E2ED",
 
-            color:
-              "#D4E2ED",
+            usePointStyle: true,
 
-            usePointStyle:
-              true,
+            boxWidth: 8,
 
-            boxWidth:
-              8,
-
-            padding:
-              13
-
-          }
-
+            padding: 13,
+          },
         },
 
         tooltip: {
-
           callbacks: {
-
             label(context) {
-
-              const row =
-                rows[
-                  context
-                  .dataIndex
-                ];
+              const row = rows[context.dataIndex];
 
               return (
-                `${row.name}: `
-                +
-                formatCurrency(
-                  row.allocatedAmount
-                )
-                +
+                `${row.name}: ` +
+                formatCurrency(row.allocatedAmount) +
                 ` (${row.allocation.toFixed(1)}%)`
               );
-
-            }
-
-          }
-
-        }
-
-      }
-
-    }
-
-  }
-);
-
+            },
+          },
+        },
+      },
+    },
+  });
 }
 
 /* =========================================================
 INCOME CHART
 ========================================================= */
 
-function renderIncomeChart(
-calculation
-) {
+function renderIncomeChart(calculation) {
+  const canvas = getElement("incomeChart");
 
-const canvas =
-getElement(
-"incomeChart"
-);
+  if (!canvas || typeof Chart === "undefined") {
+    return;
+  }
 
-if (
-!canvas
-||
-typeof Chart ===
-"undefined"
-) {
+  destroyChart("income");
 
-return;
+  const rows = calculation.allocationIncome.rows.filter(
+    (row) => row.allocatedAmount > 0,
+  );
 
-}
-
-destroyChart(
-"income"
-);
-
-const rows =
-calculation
-.allocationIncome
-.rows
-.filter(
-row =>
-row.allocatedAmount > 0
-);
-
-WealthScopeApp
-.charts
-.income =
-new Chart(
-canvas,
-{
-
+  WealthScopeApp.charts.income = new Chart(canvas, {
     type: "bar",
 
     data: {
-
-      labels:
-        rows.map(
-          row =>
-            row.shortName
-            ||
-            row.name
-        ),
+      labels: rows.map((row) => row.shortName || row.name),
 
       datasets: [
-
         {
+          label: "Gross annual income",
 
-          label:
-            "Gross annual income",
+          data: rows.map((row) => row.grossIncome),
 
-          data:
-            rows.map(
-              row =>
-                row.grossIncome
-            ),
+          backgroundColor: "rgba(121,170,255,0.72)",
 
-          backgroundColor:
-            "rgba(121,170,255,0.72)",
+          borderColor: "#79AAFF",
 
-          borderColor:
-            "#79AAFF",
-
-          borderWidth: 1
-
+          borderWidth: 1,
         },
 
         {
+          label: "Net annual income",
 
-          label:
-            "Net annual income",
+          data: rows.map((row) => row.netIncome),
 
-          data:
-            rows.map(
-              row =>
-                row.netIncome
-            ),
+          backgroundColor: "rgba(101,228,177,0.72)",
 
-          backgroundColor:
-            "rgba(101,228,177,0.72)",
+          borderColor: "#65E4B1",
 
-          borderColor:
-            "#65E4B1",
-
-          borderWidth: 1
-
-        }
-
-      ]
-
+          borderWidth: 1,
+        },
+      ],
     },
 
-    options:
-      getChartOptions()
-
-  }
-);
-
+    options: getChartOptions(),
+  });
 }
 
 /* =========================================================
 SCENARIO CHART
 ========================================================= */
 
-function renderScenarioGrowthChart(
-calculation
-) {
+function renderScenarioGrowthChart(calculation) {
+  const canvas = getElement("scenarioGrowthChart");
 
-const canvas =
-getElement(
-"scenarioGrowthChart"
-);
+  if (!canvas || typeof Chart === "undefined") {
+    return;
+  }
 
-if (
-!canvas
-||
-typeof Chart ===
-"undefined"
-) {
+  destroyChart("scenario");
 
-return;
+  const scenarioEntries = [
+    {
+      label: "Conservative 4.5%",
 
-}
+      projection: calculation.scenarios.conservative,
 
-destroyChart(
-"scenario"
-);
+      color: "#FFCA70",
+    },
 
-const scenarioEntries = [
+    {
+      label: "Planning 8%",
 
-{
-  label:
-    "Conservative 4.5%",
+      projection: calculation.scenarios.planning,
 
-  projection:
-    calculation
-    .scenarios
-    .conservative,
+      color: "#65E4B1",
+    },
 
-  color:
-    "#FFCA70"
-},
+    {
+      label: "Speculative 15%",
 
-{
-  label:
-    "Planning 8%",
+      projection: calculation.scenarios.speculative,
 
-  projection:
-    calculation
-    .scenarios
-    .planning,
+      color: "#FF8293",
+    },
+  ];
 
-  color:
-    "#65E4B1"
-},
+  const maximumYears = calculation.inputs.investmentYears;
 
-{
-  label:
-    "Speculative 15%",
+  const labels = Array.from(
+    {
+      length: maximumYears + 1,
+    },
+    (unused, index) => index,
+  );
 
-  projection:
-    calculation
-    .scenarios
-    .speculative,
-
-  color:
-    "#FF8293"
-}
-
-];
-
-const maximumYears =
-calculation
-.inputs
-.investmentYears;
-
-const labels =
-Array.from(
-{
-length:
-maximumYears
-+
-1
-},
-(
-unused,
-index
-) =>
-index
-);
-
-WealthScopeApp
-.charts
-.scenario =
-new Chart(
-canvas,
-{
-
+  WealthScopeApp.charts.scenario = new Chart(canvas, {
     type: "line",
 
     data: {
-
       labels,
 
-      datasets:
-        scenarioEntries
-        .map(
-          entry => ({
+      datasets: scenarioEntries.map((entry) => ({
+        label: entry.label,
 
-            label:
-              entry.label,
+        data: [
+          calculation.netInvestableAmount,
 
-            data: [
-              calculation
-              .netInvestableAmount,
+          ...entry.projection.schedule.map((row) => row.netLiquidationValue),
+        ],
 
-              ...entry
-              .projection
-              .schedule
-              .map(
-                row =>
-                  row.netLiquidationValue
-              )
-            ],
+        borderColor: entry.color,
 
-            borderColor:
-              entry.color,
+        borderWidth: 2.5,
 
-            borderWidth: 2.5,
+        pointRadius: 0,
 
-            pointRadius: 0,
-
-            tension: 0.2
-
-          })
-        )
-
+        tension: 0.2,
+      })),
     },
 
-    options:
-      getChartOptions()
-
-  }
-);
-
+    options: getChartOptions(),
+  });
 }
 
 /* =========================================================
 ANNUITY CHART
 ========================================================= */
 
-function renderAnnuityChart(
-calculation
-) {
+function renderAnnuityChart(calculation) {
+  const canvas = getElement("annuityComparisonChart");
 
-const canvas =
-getElement(
-"annuityComparisonChart"
-);
+  if (!canvas || typeof Chart === "undefined") {
+    return;
+  }
 
-if (
-!canvas
-||
-typeof Chart ===
-"undefined"
-) {
+  destroyChart("annuity");
 
-return;
+  const income = calculation.incomeStrategy;
 
-}
+  const years = income.paymentSeries.length;
 
-destroyChart(
-"annuity"
-);
+  const labels = Array.from(
+    {
+      length: years,
+    },
+    (unused, index) => index + 1,
+  );
 
-const income =
-calculation
-.incomeStrategy;
-
-const years =
-income
-.paymentSeries
-.length;
-
-const labels =
-Array.from(
-{
-length: years
-},
-(
-unused,
-index
-) =>
-index
-+
-1
-);
-
-WealthScopeApp
-.charts
-.annuity =
-new Chart(
-canvas,
-{
-
+  WealthScopeApp.charts.annuity = new Chart(canvas, {
     type: "line",
 
     data: {
-
       labels,
 
       datasets: [
-
         {
+          label: "Annual payment",
 
-          label:
-            "Annual payment",
+          data: income.paymentSeries,
 
-          data:
-            income
-            .paymentSeries,
+          borderColor: "#65E4B1",
 
-          borderColor:
-            "#65E4B1",
-
-          backgroundColor:
-            "rgba(101,228,177,0.12)",
+          backgroundColor: "rgba(101,228,177,0.12)",
 
           borderWidth: 2.5,
 
@@ -5821,21 +2983,15 @@ canvas,
 
           tension: 0.18,
 
-          fill: true
-
+          fill: true,
         },
 
         {
+          label: "Remaining balance",
 
-          label:
-            "Remaining balance",
+          data: income.balanceSeries,
 
-          data:
-            income
-            .balanceSeries,
-
-          borderColor:
-            "#79AAFF",
+          borderColor: "#79AAFF",
 
           borderWidth: 2,
 
@@ -5843,62 +2999,35 @@ canvas,
 
           tension: 0.18,
 
-          fill: false
-
-        }
-
-      ]
-
+          fill: false,
+        },
+      ],
     },
 
-    options:
-      getChartOptions()
-
-  }
-);
-
+    options: getChartOptions(),
+  });
 }
 
 /* =========================================================
 FULL RENDER
 ========================================================= */
 
-function renderCalculation(
-calculation
-) {
+function renderCalculation(calculation) {
+  renderPrimaryKPIs(calculation);
 
-renderPrimaryKPIs(
-calculation
-);
+  renderOverview(calculation);
 
-renderOverview(
-calculation
-);
+  renderAllocationSummary(calculation);
 
-renderAllocationSummary(
-calculation
-);
+  renderTaxView(calculation);
 
-renderTaxView(
-calculation
-);
+  renderIncomeView(calculation);
 
-renderIncomeView(
-calculation
-);
+  renderGrowthScenarios(calculation);
 
-renderGrowthScenarios(
-calculation
-);
+  renderAnnuityView(calculation);
 
-renderAnnuityView(
-calculation
-);
-
-renderAnnualSchedule(
-calculation
-);
-
+  renderAnnualSchedule(calculation);
 }
 
 /* =========================================================
@@ -5906,212 +3035,87 @@ STATE SELECTOR
 ========================================================= */
 
 function populateStateSelector() {
+  const selector = getElement("stateCode");
 
-const selector =
-getElement(
-"stateCode"
-);
+  if (!selector) {
+    return;
+  }
 
-if (!selector) {
-return;
-}
+  const currentValue = selector.value || StateData.defaultStateCode;
 
-const currentValue =
-selector.value
-||
-StateData
-.defaultStateCode;
-
-selector.innerHTML =
-StateHelpers
-.getSortedStateList()
-.map(
-state => `         <option value="${state.code}">
+  selector.innerHTML = StateHelpers.getSortedStateList()
+    .map(
+      (state) => `         <option value="${state.code}">
           ${escapeHtml(state.name)}         </option>
-      `
-)
-.join("");
+      `,
+    )
+    .join("");
 
-selector.value =
-StateHelpers
-.getStateByCode(
-currentValue
-)
-? currentValue
-: StateData
-.defaultStateCode;
-
+  selector.value = StateHelpers.getStateByCode(currentValue)
+    ? currentValue
+    : StateData.defaultStateCode;
 }
 
 /* =========================================================
 SIMPLE / ADVANCED MODE
 ========================================================= */
 
-function setApplicationMode(
-mode
-) {
+function setApplicationMode(mode) {
+  WealthScopeApp.mode = mode === "advanced" ? "advanced" : "simple";
 
-WealthScopeApp.mode =
-mode === "advanced"
-? "advanced"
-: "simple";
+  document.querySelectorAll(".advanced-only").forEach((element) => {
+    element.hidden = WealthScopeApp.mode !== "advanced";
+  });
 
-document
-.querySelectorAll(
-".advanced-only"
-)
-.forEach(
-element => {
+  const simpleButton = getElement("simpleModeButton");
 
-  element.hidden =
-    WealthScopeApp.mode !==
-    "advanced";
+  const advancedButton = getElement("advancedModeButton");
 
-}
+  if (simpleButton && advancedButton) {
+    const simpleActive = WealthScopeApp.mode === "simple";
 
-);
+    simpleButton.classList.toggle("active", simpleActive);
 
-const simpleButton =
-getElement(
-"simpleModeButton"
-);
+    advancedButton.classList.toggle("active", !simpleActive);
 
-const advancedButton =
-getElement(
-"advancedModeButton"
-);
+    simpleButton.setAttribute("aria-pressed", String(simpleActive));
 
-if (
-simpleButton
-&&
-advancedButton
-) {
-
-const simpleActive =
-  WealthScopeApp.mode ===
-  "simple";
-
-simpleButton
-.classList
-.toggle(
-  "active",
-  simpleActive
-);
-
-advancedButton
-.classList
-.toggle(
-  "active",
-  !simpleActive
-);
-
-simpleButton.setAttribute(
-  "aria-pressed",
-  String(
-    simpleActive
-  )
-);
-
-advancedButton.setAttribute(
-  "aria-pressed",
-  String(
-    !simpleActive
-  )
-);
-
-}
-
+    advancedButton.setAttribute("aria-pressed", String(!simpleActive));
+  }
 }
 
 /* =========================================================
 RESULT TABS
 ========================================================= */
 
-function activateResultView(
-viewId
-) {
+function activateResultView(viewId) {
+  document.querySelectorAll(".result-tab").forEach((button) => {
+    const active = button.dataset.view === viewId;
 
-document
-.querySelectorAll(
-".result-tab"
-)
-.forEach(
-button => {
+    button.classList.toggle("active", active);
 
-  const active =
-    button
-    .dataset
-    .view ===
-    viewId;
+    button.setAttribute("aria-selected", String(active));
+  });
 
-  button
-  .classList
-  .toggle(
-    "active",
-    active
-  );
+  document.querySelectorAll(".result-view").forEach((view) => {
+    const active = view.id === viewId;
 
-  button.setAttribute(
-    "aria-selected",
-    String(active)
-  );
+    view.hidden = !active;
 
-}
+    view.classList.toggle("active", active);
+  });
 
-);
-
-document
-.querySelectorAll(
-".result-view"
-)
-.forEach(
-view => {
-
-  const active =
-    view.id ===
-    viewId;
-
-  view.hidden =
-    !active;
-
-  view
-  .classList
-  .toggle(
-    "active",
-    active
-  );
-
-}
-
-);
-
-/*
+  /*
 Chart.js may need a resize after a hidden tab becomes visible.
 */
 
-window.setTimeout(
-() => {
-
-  Object
-  .values(
-    WealthScopeApp
-    .charts
-  )
-  .forEach(
-    chart => {
-
+  window.setTimeout(() => {
+    Object.values(WealthScopeApp.charts).forEach((chart) => {
       if (chart) {
         chart.resize();
       }
-
-    }
-  );
-
-},
-50
-
-);
-
+    });
+  }, 50);
 }
 
 /* =========================================================
@@ -6119,495 +3123,239 @@ CUSTOM ASSET
 ========================================================= */
 
 function openCustomAssetDialog() {
+  const dialog = getElement("customAssetDialog");
 
-const dialog =
-getElement(
-"customAssetDialog"
-);
-
-if (
-dialog
-&&
-typeof dialog.showModal ===
-"function"
-) {
-
-dialog.showModal();
-
-}
-
+  if (dialog && typeof dialog.showModal === "function") {
+    dialog.showModal();
+  }
 }
 
 function addCustomAssetFromDialog() {
+  const name = getString("customAssetName", "").trim();
 
-const name =
-getString(
-"customAssetName",
-""
-)
-.trim();
+  if (!name) {
+    showStatus("Enter a name for the custom asset.", "error");
 
-if (!name) {
+    return;
+  }
 
-showStatus(
-  "Enter a name for the custom asset.",
-  "error"
-);
+  const allocation = clamp(getNumber("customAssetAllocation", 0), 0, 100);
 
-return;
+  const totalReturn = getNumber("customAssetReturn", 6) / 100;
 
-}
+  const incomeYield = Math.max(0, getNumber("customAssetYield", 4)) / 100;
 
-const allocation =
-clamp(
-getNumber(
-"customAssetAllocation",
-0
-),
-0,
-100
-);
+  const expenseRatio = Math.max(0, getNumber("customAssetFee", 0)) / 100;
 
-const totalReturn =
-getNumber(
-"customAssetReturn",
-6
-)
-/
-100;
+  const selectedTaxType = getString("customAssetTaxType", "ordinary");
 
-const incomeYield =
-Math.max(
-0,
-getNumber(
-"customAssetYield",
-4
-)
-)
-/
-100;
+  const mappedTaxType =
+    {
+      ordinary: "ordinary",
 
-const expenseRatio =
-Math.max(
-0,
-getNumber(
-"customAssetFee",
-0
-)
-)
-/
-100;
+      qualifiedDividend: "qualifiedDividend",
 
-const selectedTaxType =
-getString(
-"customAssetTaxType",
-"ordinary"
-);
+      capitalGain: "capitalGain",
 
-const mappedTaxType = {
+      stateExemptInterest: "treasuryInterest",
 
-ordinary:
-  "ordinary",
+      federalExemptInterest: "municipalInterest",
 
-qualifiedDividend:
-  "qualifiedDividend",
+      taxFree: "rothTaxFree",
+    }[selectedTaxType] || "ordinary";
 
-capitalGain:
-  "capitalGain",
+  const customAsset = AssetHelpers.createCustomAsset({
+    id: `custom-${Date.now()}`,
 
-stateExemptInterest:
-  "treasuryInterest",
+    name,
 
-federalExemptInterest:
-  "municipalInterest",
+    allocation,
 
-taxFree:
-  "rothTaxFree"
+    totalReturn,
 
-}[
-selectedTaxType
-]
-||
-"ordinary";
+    incomeYield,
 
-const customAsset =
-AssetHelpers
-.createCustomAsset({
+    expenseRatio,
 
-  id:
-    `custom-${Date.now()}`,
+    taxType: mappedTaxType,
 
-  name,
+    color:
+      WealthScopeApp.colors[
+        WealthScopeApp.allocationRows.length % WealthScopeApp.colors.length
+      ],
+  });
 
-  allocation,
+  WealthScopeApp.allocationRows.push(customAsset);
 
-  totalReturn,
+  setRiskProfileToCustom();
 
-  incomeYield,
+  const dialog = getElement("customAssetDialog");
 
-  expenseRatio,
+  if (dialog) {
+    dialog.close();
+  }
 
-  taxType:
-    mappedTaxType,
-
-  color:
-    WealthScopeApp
-    .colors[
-      WealthScopeApp
-      .allocationRows
-      .length
-      %
-      WealthScopeApp
-      .colors
-      .length
-    ]
-
-});
-
-WealthScopeApp
-.allocationRows
-.push(
-customAsset
-);
-
-setRiskProfileToCustom();
-
-const dialog =
-getElement(
-"customAssetDialog"
-);
-
-if (dialog) {
-dialog.close();
-}
-
-calculateWealthScope();
-
+  calculateWealthScope();
 }
 
 /* =========================================================
 SAVED SCENARIOS
 ========================================================= */
 
-const SCENARIO_STORAGE_KEY =
-"wealthscope-scenarios-v1";
+const SCENARIO_STORAGE_KEY = "wealthscope-scenarios-v1";
 
 function getSavedScenarios() {
+  try {
+    const raw = localStorage.getItem(SCENARIO_STORAGE_KEY);
 
-try {
+    if (!raw) {
+      return [];
+    }
 
-const raw =
-  localStorage
-  .getItem(
-    SCENARIO_STORAGE_KEY
-  );
+    const parsed = JSON.parse(raw);
 
-if (!raw) {
-  return [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.warn("Could not read saved scenarios.", error);
+
+    return [];
+  }
 }
 
-const parsed =
-  JSON.parse(raw);
-
-return Array.isArray(parsed)
-  ? parsed
-  : [];
-
-} catch (error) {
-
-console.warn(
-  "Could not read saved scenarios.",
-  error
-);
-
-return [];
-
-}
-
-}
-
-function saveScenarios(
-scenarios
-) {
-
-localStorage
-.setItem(
-SCENARIO_STORAGE_KEY,
-JSON.stringify(
-scenarios
-)
-);
-
+function saveScenarios(scenarios) {
+  localStorage.setItem(SCENARIO_STORAGE_KEY, JSON.stringify(scenarios));
 }
 
 function captureFormState() {
+  const values = {};
 
-const values = {};
+  document.querySelectorAll("input, select").forEach((element) => {
+    if (!element.id) {
+      return;
+    }
 
-document
-.querySelectorAll(
-"input, select"
-)
-.forEach(
-element => {
+    values[element.id] = element.value;
+  });
 
-  if (!element.id) {
+  return {
+    mode: WealthScopeApp.mode,
+
+    values,
+
+    allocationRows: WealthScopeApp.allocationRows.map((row) => ({
+      ...row,
+    })),
+  };
+}
+
+function applyFormState(state) {
+  if (!state) {
     return;
   }
 
-  values[
-    element.id
-  ] =
-    element.value;
-
-}
-
-);
-
-return {
-
-mode:
-  WealthScopeApp.mode,
-
-values,
-
-allocationRows:
-  WealthScopeApp
-  .allocationRows
-  .map(
-    row => ({
-      ...row
-    })
-  )
-
-};
-
-}
-
-function applyFormState(
-state
-) {
-
-if (!state) {
-return;
-}
-
-if (state.mode) {
-
-setApplicationMode(
-  state.mode
-);
-
-}
-
-if (
-state.values
-&&
-typeof state.values ===
-"object"
-) {
-
-Object
-.entries(
-  state.values
-)
-.forEach(
-  (
-    [
-      id,
-      value
-    ]
-  ) => {
-
-    const element =
-      getElement(id);
-
-    if (element) {
-      element.value = value;
-    }
-
+  if (state.mode) {
+    setApplicationMode(state.mode);
   }
-);
 
-}
+  if (state.values && typeof state.values === "object") {
+    Object.entries(state.values).forEach(([id, value]) => {
+      const element = getElement(id);
 
-if (
-Array.isArray(
-state
-.allocationRows
-)
-&&
-state
-.allocationRows
-.length > 0
-) {
+      if (element) {
+        element.value = value;
+      }
+    });
+  }
 
-WealthScopeApp
-.allocationRows =
-  state
-  .allocationRows
-  .map(
-    row => ({
-      ...row
-    })
-  );
+  if (Array.isArray(state.allocationRows) && state.allocationRows.length > 0) {
+    WealthScopeApp.allocationRows = state.allocationRows.map((row) => ({
+      ...row,
+    }));
+  }
 
-}
-
-calculateWealthScope();
-
+  calculateWealthScope();
 }
 
 function openSaveScenarioDialog() {
+  const dialog = getElement("saveScenarioDialog");
 
-const dialog =
-getElement(
-"saveScenarioDialog"
-);
-
-if (
-dialog
-&&
-typeof dialog.showModal ===
-"function"
-) {
-
-dialog.showModal();
-
-}
-
+  if (dialog && typeof dialog.showModal === "function") {
+    dialog.showModal();
+  }
 }
 
 function confirmSaveScenario() {
+  const name = getString("scenarioName", "").trim();
 
-const name =
-getString(
-"scenarioName",
-""
-)
-.trim();
+  if (!name) {
+    showStatus("Enter a scenario name.", "error");
 
-if (!name) {
+    return;
+  }
 
-showStatus(
-  "Enter a scenario name.",
-  "error"
-);
+  const scenarios = getSavedScenarios();
 
-return;
+  scenarios.push({
+    id: `scenario-${Date.now()}`,
 
-}
+    name,
 
-const scenarios =
-getSavedScenarios();
+    savedAt: new Date().toISOString(),
 
-scenarios.push({
+    state: captureFormState(),
+  });
 
-id:
-  `scenario-${Date.now()}`,
+  saveScenarios(scenarios);
 
-name,
+  const dialog = getElement("saveScenarioDialog");
 
-savedAt:
-  new Date()
-  .toISOString(),
+  if (dialog) {
+    dialog.close();
+  }
 
-state:
-  captureFormState()
+  const input = getElement("scenarioName");
 
-});
+  if (input) {
+    input.value = "";
+  }
 
-saveScenarios(
-scenarios
-);
-
-const dialog =
-getElement(
-"saveScenarioDialog"
-);
-
-if (dialog) {
-dialog.close();
-}
-
-const input =
-getElement(
-"scenarioName"
-);
-
-if (input) {
-input.value = "";
-}
-
-showStatus(
-`Saved scenario: ${name}`,
-"success"
-);
-
+  showStatus(`Saved scenario: ${name}`, "success");
 }
 
 function openLoadScenarioDialog() {
+  renderSavedScenarioList();
 
-renderSavedScenarioList();
+  const dialog = getElement("loadScenarioDialog");
 
-const dialog =
-getElement(
-"loadScenarioDialog"
-);
-
-if (
-dialog
-&&
-typeof dialog.showModal ===
-"function"
-) {
-
-dialog.showModal();
-
-}
-
+  if (dialog && typeof dialog.showModal === "function") {
+    dialog.showModal();
+  }
 }
 
 function renderSavedScenarioList() {
+  const container = getElement("savedScenarioList");
 
-const container =
-getElement(
-"savedScenarioList"
-);
+  if (!container) {
+    return;
+  }
 
-if (!container) {
-return;
-}
+  const scenarios = getSavedScenarios();
 
-const scenarios =
-getSavedScenarios();
-
-if (
-scenarios.length === 0
-) {
-
-container.innerHTML = `
+  if (scenarios.length === 0) {
+    container.innerHTML = `
   <div class="saved-scenario-empty">
     No scenarios have been saved yet.
   </div>
 `;
 
-return;
+    return;
+  }
 
-}
+  container.innerHTML = scenarios
+    .map((scenario) => {
+      const savedDate = new Date(scenario.savedAt).toLocaleString();
 
-container.innerHTML =
-scenarios
-.map(
-scenario => {
-
-    const savedDate =
-      new Date(
-        scenario.savedAt
-      )
-      .toLocaleString();
-
-    return `
+      return `
       <div class="saved-scenario-item">
 
         <div class="saved-scenario-details">
@@ -6642,876 +3390,429 @@ scenario => {
 
       </div>
     `;
+    })
+    .join("");
 
+  container.querySelectorAll("[data-load-scenario]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      loadScenario(event.currentTarget.dataset.loadScenario);
+    });
+  });
+
+  container.querySelectorAll("[data-delete-scenario]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      deleteScenario(event.currentTarget.dataset.deleteScenario);
+    });
+  });
+}
+
+function loadScenario(scenarioId) {
+  const scenario = getSavedScenarios().find((item) => item.id === scenarioId);
+
+  if (!scenario) {
+    return;
   }
-)
-.join("");
 
-container
-.querySelectorAll(
-"[data-load-scenario]"
-)
-.forEach(
-button => {
+  applyFormState(scenario.state);
 
-  button.addEventListener(
-    "click",
-    event => {
+  const dialog = getElement("loadScenarioDialog");
 
-      loadScenario(
-        event
-        .currentTarget
-        .dataset
-        .loadScenario
-      );
+  if (dialog) {
+    dialog.close();
+  }
 
-    }
+  showStatus(`Loaded scenario: ${scenario.name}`, "success");
+}
+
+function deleteScenario(scenarioId) {
+  const scenarios = getSavedScenarios().filter(
+    (item) => item.id !== scenarioId,
   );
 
-}
+  saveScenarios(scenarios);
 
-);
-
-container
-.querySelectorAll(
-"[data-delete-scenario]"
-)
-.forEach(
-button => {
-
-  button.addEventListener(
-    "click",
-    event => {
-
-      deleteScenario(
-        event
-        .currentTarget
-        .dataset
-        .deleteScenario
-      );
-
-    }
-  );
-
-}
-
-);
-
-}
-
-function loadScenario(
-scenarioId
-) {
-
-const scenario =
-getSavedScenarios()
-.find(
-item =>
-item.id ===
-scenarioId
-);
-
-if (!scenario) {
-return;
-}
-
-applyFormState(
-scenario.state
-);
-
-const dialog =
-getElement(
-"loadScenarioDialog"
-);
-
-if (dialog) {
-dialog.close();
-}
-
-showStatus(
-`Loaded scenario: ${scenario.name}`,
-"success"
-);
-
-}
-
-function deleteScenario(
-scenarioId
-) {
-
-const scenarios =
-getSavedScenarios()
-.filter(
-item =>
-item.id !==
-scenarioId
-);
-
-saveScenarios(
-scenarios
-);
-
-renderSavedScenarioList();
-
+  renderSavedScenarioList();
 }
 
 /* =========================================================
 EXPORTS
 ========================================================= */
 
-function buildScheduleCsv(
-rows
-) {
+function buildScheduleCsv(rows) {
+  const header = [
+    "Year",
+    "Starting Balance",
+    "Contributions",
+    "Gross Growth",
+    "Income",
+    "Fees",
+    "Tax Drag",
+    "Ending Balance",
+    "Cost Basis",
+    "Liquidation Tax",
+    "Net Liquidation Value",
+    "Inflation Adjusted Value",
+  ];
 
-const header = [
-"Year",
-"Starting Balance",
-"Contributions",
-"Gross Growth",
-"Income",
-"Fees",
-"Tax Drag",
-"Ending Balance",
-"Cost Basis",
-"Liquidation Tax",
-"Net Liquidation Value",
-"Inflation Adjusted Value"
-];
+  const dataRows = rows.map((row) => [
+    row.year,
+    row.startingBalance,
+    row.contributions,
+    row.grossGrowth,
+    row.income,
+    row.fees,
+    row.taxDrag,
+    row.endingBalance,
+    row.costBasis,
+    row.liquidationTax,
+    row.netLiquidationValue,
+    row.inflationAdjustedValue,
+  ]);
 
-const dataRows =
-rows.map(
-row => [
-  row.year,
-  row.startingBalance,
-  row.contributions,
-  row.grossGrowth,
-  row.income,
-  row.fees,
-  row.taxDrag,
-  row.endingBalance,
-  row.costBasis,
-  row.liquidationTax,
-  row.netLiquidationValue,
-  row.inflationAdjustedValue
-]
-);
-
-return [
-header,
-...dataRows
-]
-.map(
-row =>
-  row
-  .map(
-    value =>
-      `"${String(value).replaceAll('"', '""')}"`
-  )
-  .join(",")
-)
-.join("\n");
-
+  return [header, ...dataRows]
+    .map((row) =>
+      row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","),
+    )
+    .join("\n");
 }
 
 function downloadScheduleCsv() {
+  const rows = WealthScopeApp.latestSchedule;
 
-const rows =
-WealthScopeApp
-.latestSchedule;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    showStatus("There is no annual schedule to export.", "error");
 
-if (
-!Array.isArray(rows)
-||
-rows.length === 0
-) {
+    return;
+  }
 
-showStatus(
-  "There is no annual schedule to export.",
-  "error"
-);
+  const csv = buildScheduleCsv(rows);
 
-return;
+  const blob = new Blob([csv], {
+    type: "text/csv;charset=utf-8",
+  });
 
-}
+  const url = URL.createObjectURL(blob);
 
-const csv =
-buildScheduleCsv(
-rows
-);
+  const link = document.createElement("a");
 
-const blob =
-new Blob(
-[
-csv
-],
-{
-type:
-"text/csv;charset=utf-8"
-}
-);
+  link.href = url;
 
-const url =
-URL.createObjectURL(
-blob
-);
+  link.download = "wealthscope-annual-schedule.csv";
 
-const link =
-document.createElement(
-"a"
-);
+  document.body.appendChild(link);
 
-link.href = url;
+  link.click();
 
-link.download =
-"wealthscope-annual-schedule.csv";
+  link.remove();
 
-document.body
-.appendChild(
-link
-);
-
-link.click();
-
-link.remove();
-
-URL.revokeObjectURL(
-url
-);
-
+  URL.revokeObjectURL(url);
 }
 
 function exportPrintableReport() {
+  if (!WealthScopeApp.latestCalculation) {
+    calculateWealthScope();
+  }
 
-if (
-!WealthScopeApp
-.latestCalculation
-) {
-
-calculateWealthScope();
-
-}
-
-window.print();
-
+  window.print();
 }
 
 /* =========================================================
 EVENT BINDING
 ========================================================= */
 
-function debounce(
-callback,
-delay = 180
-) {
+function debounce(callback, delay = 180) {
+  let timeoutId = null;
 
-let timeoutId = null;
+  return function debounced(...argumentsList) {
+    window.clearTimeout(timeoutId);
 
-return function debounced(
-...argumentsList
-) {
-
-window.clearTimeout(
-  timeoutId
-);
-
-timeoutId =
-  window.setTimeout(
-    () =>
-      callback(
-        ...argumentsList
-      ),
-    delay
-  );
-
-};
-
+    timeoutId = window.setTimeout(() => callback(...argumentsList), delay);
+  };
 }
 
 function bindEvents() {
+  const debouncedCalculate = debounce(calculateWealthScope, 160);
 
-const debouncedCalculate =
-debounce(
-calculateWealthScope,
-160
-);
+  document
+    .querySelectorAll(".control-panel input, .control-panel select")
+    .forEach((element) => {
+      element.addEventListener("input", debouncedCalculate);
 
-document
-.querySelectorAll(
-".control-panel input, .control-panel select"
-)
-.forEach(
-element => {
+      element.addEventListener("change", debouncedCalculate);
+    });
 
-  element.addEventListener(
-    "input",
-    debouncedCalculate
-  );
-
-  element.addEventListener(
-    "change",
-    debouncedCalculate
-  );
-
-}
-
-);
-
-getElement(
-"calculateButton"
-)
-?.addEventListener(
-"click",
-calculateWealthScope
-);
-
-getElement(
-"simpleModeButton"
-)
-?.addEventListener(
-"click",
-() => {
-
-  setApplicationMode(
-    "simple"
-  );
-
-  calculateWealthScope();
-
-}
-
-);
-
-getElement(
-"advancedModeButton"
-)
-?.addEventListener(
-"click",
-() => {
-
-  setApplicationMode(
-    "advanced"
-  );
-
-  calculateWealthScope();
-
-}
-
-);
-
-getElement(
-"riskProfile"
-)
-?.addEventListener(
-"change",
-event => {
-
-  const profileId =
-    event
-    .currentTarget
-    .value;
-
-  loadRiskProfileAllocation(
-    profileId
-  );
-
-  calculateWealthScope();
-
-}
-
-);
-
-document
-.querySelectorAll(
-".result-tab"
-)
-.forEach(
-button => {
-
-  button.addEventListener(
+  getElement("calculateButton")?.addEventListener(
     "click",
-    event => {
-
-      activateResultView(
-        event
-        .currentTarget
-        .dataset
-        .view
-      );
-
-    }
+    calculateWealthScope,
   );
 
-}
+  getElement("simpleModeButton")?.addEventListener("click", () => {
+    setApplicationMode("simple");
 
-);
+    calculateWealthScope();
+  });
 
-getElement(
-"normalizeAllocationButton"
-)
-?.addEventListener(
-"click",
-() => {
+  getElement("advancedModeButton")?.addEventListener("click", () => {
+    setApplicationMode("advanced");
 
-  normalizeCurrentAllocation();
+    calculateWealthScope();
+  });
 
-  setRiskProfileToCustom();
+  getElement("riskProfile")?.addEventListener("change", (event) => {
+    const profileId = event.currentTarget.value;
 
-  calculateWealthScope();
+    loadRiskProfileAllocation(profileId);
 
-}
+    calculateWealthScope();
+  });
 
-);
+  document.querySelectorAll(".result-tab").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      activateResultView(event.currentTarget.dataset.view);
+    });
+  });
 
-getElement(
-"addCustomAssetButton"
-)
-?.addEventListener(
-"click",
-openCustomAssetDialog
-);
+  getElement("normalizeAllocationButton")?.addEventListener("click", () => {
+    normalizeCurrentAllocation();
 
-getElement(
-"confirmAddCustomAssetButton"
-)
-?.addEventListener(
-"click",
-addCustomAssetFromDialog
-);
+    setRiskProfileToCustom();
 
-getElement(
-"saveScenarioButton"
-)
-?.addEventListener(
-"click",
-openSaveScenarioDialog
-);
+    calculateWealthScope();
+  });
 
-getElement(
-"confirmSaveScenarioButton"
-)
-?.addEventListener(
-"click",
-confirmSaveScenario
-);
+  getElement("addCustomAssetButton")?.addEventListener(
+    "click",
+    openCustomAssetDialog,
+  );
 
-getElement(
-"loadScenarioButton"
-)
-?.addEventListener(
-"click",
-openLoadScenarioDialog
-);
+  getElement("confirmAddCustomAssetButton")?.addEventListener(
+    "click",
+    addCustomAssetFromDialog,
+  );
 
-getElement(
-"closeLoadScenarioDialogButton"
-)
-?.addEventListener(
-"click",
-() => {
+  getElement("saveScenarioButton")?.addEventListener(
+    "click",
+    openSaveScenarioDialog,
+  );
 
-  getElement(
-    "loadScenarioDialog"
-  )
-  ?.close();
+  getElement("confirmSaveScenarioButton")?.addEventListener(
+    "click",
+    confirmSaveScenario,
+  );
 
-}
+  getElement("loadScenarioButton")?.addEventListener(
+    "click",
+    openLoadScenarioDialog,
+  );
 
-);
+  getElement("closeLoadScenarioDialogButton")?.addEventListener("click", () => {
+    getElement("loadScenarioDialog")?.close();
+  });
 
-getElement(
-"downloadCsvButton"
-)
-?.addEventListener(
-"click",
-downloadScheduleCsv
-);
+  getElement("downloadCsvButton")?.addEventListener(
+    "click",
+    downloadScheduleCsv,
+  );
 
-getElement(
-"exportReportButton"
-)
-?.addEventListener(
-"click",
-exportPrintableReport
-);
+  getElement("exportReportButton")?.addEventListener(
+    "click",
+    exportPrintableReport,
+  );
 
-getElement(
-"closeStatusButton"
-)
-?.addEventListener(
-"click",
-hideStatus
-);
+  getElement("closeStatusButton")?.addEventListener("click", hideStatus);
 
-window.addEventListener(
-"resize",
-debounce(
-() => {
-
-    Object
-    .values(
-      WealthScopeApp
-      .charts
-    )
-    .forEach(
-      chart => {
-
+  window.addEventListener(
+    "resize",
+    debounce(() => {
+      Object.values(WealthScopeApp.charts).forEach((chart) => {
         if (chart) {
           chart.resize();
         }
-
-      }
-    );
-
-  },
-  120
-)
-
-);
-
+      });
+    }, 120),
+  );
 }
 
 function runAutomatedTests() {
+  const tests = [];
 
-const tests = [];
+  function test(name, callback) {
+    try {
+      callback();
 
-function test(
-name,
-callback
-) {
-
-  try {
-
-    callback();
-
-    tests.push({
-      name,
-      passed: true
-    });
-
-  } catch (error) {
-
-    tests.push({
-      name,
-      passed: false,
-      error:
-        error.message
-    });
-
+      tests.push({
+        name,
+        passed: true,
+      });
+    } catch (error) {
+      tests.push({
+        name,
+        passed: false,
+        error: error.message,
+      });
+    }
   }
 
-}
-
-function assert(
-condition,
-message
-) {
-
-  if (!condition) {
-    throw new Error(message);
+  function assert(condition, message) {
+    if (!condition) {
+      throw new Error(message);
+    }
   }
 
-}
-
-test(
-"2026 single progressive brackets",
-() => {
-
-  const result =
-    calculateProgressiveTax(
+  test("2026 single progressive brackets", () => {
+    const result = calculateProgressiveTax(
       50400,
-      FederalData
-      .filingStatuses
-      .single
-      .ordinaryIncomeBrackets
+      FederalData.filingStatuses.single.ordinaryIncomeBrackets,
     );
 
-  assert(
-    Math.abs(
-      result.totalTax
-      -
-      5800
-    )
-    <
-    0.01,
-    `Expected $5,800, received ${result.totalTax}`
-  );
+    assert(
+      Math.abs(result.totalTax - 5800) < 0.01,
+      `Expected $5,800, received ${result.totalTax}`,
+    );
+  });
 
-}
-);
-
-test(
-"allocation normalization",
-() => {
-
-  const rows =
-    AssetHelpers
-    .normalizeAllocation([
+  test("allocation normalization", () => {
+    const rows = AssetHelpers.normalizeAllocation([
       { allocation: 30 },
-      { allocation: 30 }
+      { allocation: 30 },
     ]);
 
-  assert(
-    rows.every(
-      row =>
-        Math.abs(
-          row.allocation
-          -
-          50
-        )
-        <
-        0.001
-    ),
-    "Expected two 50% rows"
-  );
+    assert(
+      rows.every((row) => Math.abs(row.allocation - 50) < 0.001),
+      "Expected two 50% rows",
+    );
+  });
 
-}
-);
+  test("all states plus District of Columbia", () => {
+    const states = StateHelpers.getSortedStateList();
 
-test(
-"all states plus District of Columbia",
-() => {
-
-  const states =
-    StateHelpers
-    .getSortedStateList();
-
-  assert(
-    states.length ===
-    51,
-    `Expected 51 jurisdictions, received ${states.length}`
-  );
-
-  assert(
-    StateHelpers
-    .getStateByCode("DC")
-    ?.name ===
-    "District of Columbia",
-    "District of Columbia is missing"
-  );
-
-}
-);
-
-test(
-"default calculation remains finite",
-() => {
-
-  assert(
-    WealthScopeApp
-    .latestCalculation
-    &&
-    Number.isFinite(
-      WealthScopeApp
-      .latestCalculation
-      .projection
-      .finalYear
-      .netLiquidationValue
-    ),
-    "Default projection is not finite"
-  );
-
-}
-);
-
-test(
-"CSV export includes every schedule row",
-() => {
-
-  const rows =
-    WealthScopeApp
-    .latestSchedule;
-
-  const csv =
-    buildScheduleCsv(
-      rows
+    assert(
+      states.length === 51,
+      `Expected 51 jurisdictions, received ${states.length}`,
     );
 
-  assert(
-    csv.startsWith(
-      "\"Year\",\"Starting Balance\""
-    ),
-    "CSV header is invalid"
-  );
+    assert(
+      StateHelpers.getStateByCode("DC")?.name === "District of Columbia",
+      "District of Columbia is missing",
+    );
+  });
 
-  assert(
-    csv.split("\n").length ===
-    rows.length
-    +
-    1,
-    "CSV row count does not match the schedule"
-  );
+  test("default calculation remains finite", () => {
+    assert(
+      WealthScopeApp.latestCalculation &&
+        Number.isFinite(
+          WealthScopeApp.latestCalculation.projection.finalYear
+            .netLiquidationValue,
+        ),
+      "Default projection is not finite",
+    );
+  });
 
-}
-);
+  test("CSV export includes every schedule row", () => {
+    const rows = WealthScopeApp.latestSchedule;
 
-test(
-"Washington gain below annual deduction",
-() => {
+    const csv = buildScheduleCsv(rows);
 
-  const result =
-    calculateStateUpfrontTax(
+    assert(
+      csv.startsWith('"Year","Starting Balance"'),
+      "CSV header is invalid",
+    );
+
+    assert(
+      csv.split("\n").length === rows.length + 1,
+      "CSV row count does not match the schedule",
+    );
+  });
+
+  test("Washington gain below annual deduction", () => {
+    const result = calculateStateUpfrontTax(
       {
-        startingAmount:
-          200000,
-        moneySource:
-          "longTermGain",
-        stateCode:
-          "WA",
-        stateRateOverride:
-          null,
-        localTaxRate:
-          0
+        startingAmount: 200000,
+        moneySource: "longTermGain",
+        stateCode: "WA",
+        stateRateOverride: null,
+        localTaxRate: 0,
       },
-      {}
+      {},
     );
 
-  assert(
-    Math.abs(
-      result.stateTax
-    )
-    <
-    0.01,
-    `Expected $0, received ${result.stateTax}`
-  );
+    assert(
+      Math.abs(result.stateTax) < 0.01,
+      `Expected $0, received ${result.stateTax}`,
+    );
+  });
 
-}
-);
-
-test(
-"Washington gain above annual deduction",
-() => {
-
-  const result =
-    calculateStateUpfrontTax(
+  test("Washington gain above annual deduction", () => {
+    const result = calculateStateUpfrontTax(
       {
-        startingAmount:
-          500000,
-        moneySource:
-          "longTermGain",
-        stateCode:
-          "WA",
-        stateRateOverride:
-          null,
-        localTaxRate:
-          0
+        startingAmount: 500000,
+        moneySource: "longTermGain",
+        stateCode: "WA",
+        stateRateOverride: null,
+        localTaxRate: 0,
       },
-      {}
+      {},
     );
 
-  assert(
-    Math.abs(
-      result.stateTax
-      -
-      15540
-    )
-    <
-    0.01,
-    `Expected $15,540, received ${result.stateTax}`
-  );
+    assert(
+      Math.abs(result.stateTax - 15540) < 0.01,
+      `Expected $15,540, received ${result.stateTax}`,
+    );
+  });
 
-}
-);
-
-test(
-"Washington ordinary income remains untaxed",
-() => {
-
-  const result =
-    calculateStateUpfrontTax(
+  test("Washington ordinary income remains untaxed", () => {
+    const result = calculateStateUpfrontTax(
       {
-        startingAmount:
-          500000,
-        moneySource:
-          "bonus",
-        stateCode:
-          "WA",
-        stateRateOverride:
-          null,
-        localTaxRate:
-          0
+        startingAmount: 500000,
+        moneySource: "bonus",
+        stateCode: "WA",
+        stateRateOverride: null,
+        localTaxRate: 0,
       },
-      {}
+      {},
     );
 
-  assert(
-    Math.abs(
-      result.stateTax
-    )
-    <
-    0.01,
-    `Expected $0, received ${result.stateTax}`
-  );
+    assert(
+      Math.abs(result.stateTax) < 0.01,
+      `Expected $0, received ${result.stateTax}`,
+    );
+  });
 
-}
-);
-
-test(
-"Washington tax excludes after-tax cash",
-() => {
-
-  const result =
-    calculateStateUpfrontTax(
+  test("Washington tax excludes after-tax cash", () => {
+    const result = calculateStateUpfrontTax(
       {
-        startingAmount:
-          500000,
-        moneySource:
-          "afterTaxCash",
-        stateCode:
-          "WA",
-        stateRateOverride:
-          null,
-        localTaxRate:
-          0
+        startingAmount: 500000,
+        moneySource: "afterTaxCash",
+        stateCode: "WA",
+        stateRateOverride: null,
+        localTaxRate: 0,
       },
-      {}
+      {},
     );
 
-  assert(
-    Math.abs(
-      result.stateTax
-    )
-    <
-    0.01,
-    `Expected $0, received ${result.stateTax}`
+    assert(
+      Math.abs(result.stateTax) < 0.01,
+      `Expected $0, received ${result.stateTax}`,
+    );
+  });
+
+  const results = {
+    passed: tests.every((item) => item.passed),
+    tests,
+  };
+
+  window.WEALTHSCOPE_TEST_RESULTS = results;
+
+  document.documentElement.dataset.wealthscopeTests = results.passed
+    ? "passed"
+    : "failed";
+
+  console[results.passed ? "info" : "error"](
+    "WealthScope self-tests",
+    JSON.stringify(results),
   );
 
-}
-);
-
-const results = {
-passed:
-  tests.every(
-    item =>
-      item.passed
-  ),
-tests
-};
-
-window
-.WEALTHSCOPE_TEST_RESULTS =
-results;
-
-document
-.documentElement
-.dataset
-.wealthscopeTests =
-results.passed
-? "passed"
-: "failed";
-
-console[
-results.passed
-? "info"
-: "error"
-](
-"WealthScope self-tests",
-JSON.stringify(
-results
-)
-);
-
-return results;
-
+  return results;
 }
 
 /* =========================================================
@@ -7519,69 +3820,33 @@ INITIALIZATION
 ========================================================= */
 
 function initializeWealthScope() {
+  try {
+    validateDatasets();
 
-try {
+    populateStateSelector();
 
-validateDatasets();
+    setApplicationMode("simple");
 
-populateStateSelector();
+    loadRiskProfileAllocation(getString("riskProfile", "balanced"));
 
-setApplicationMode(
-  "simple"
-);
+    bindEvents();
 
-loadRiskProfileAllocation(
-  getString(
-    "riskProfile",
-    "balanced"
-  )
-);
+    activateResultView("overviewView");
 
-bindEvents();
+    calculateWealthScope();
 
-activateResultView(
-  "overviewView"
-);
+    if (new URLSearchParams(window.location.search).has("tests")) {
+      runAutomatedTests();
+    }
 
-calculateWealthScope();
-
-if (
-new URLSearchParams(
-window.location.search
-)
-.has("tests")
-) {
-
-runAutomatedTests();
-
+    console.info("WealthScope initialized successfully.");
+  } catch (error) {
+    handleApplicationError(error);
+  }
 }
 
-console.info(
-"WealthScope initialized successfully."
-);
-
-} catch (error) {
-
-handleApplicationError(
-  error
-);
-
-}
-
-}
-
-if (
-document.readyState ===
-"loading"
-) {
-
-document.addEventListener(
-"DOMContentLoaded",
-initializeWealthScope
-);
-
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeWealthScope);
 } else {
-
-initializeWealthScope();
-
+  initializeWealthScope();
 }

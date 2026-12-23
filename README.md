@@ -1,5 +1,7 @@
 # WealthScope
 
+> **Moved:** This repository is archived. The live app is now at https://pptvinstall.github.io/jwood-tools/wealthscope/ and its source lives in the `jwood-tools` repo under `wealthscope/`. The old URL redirects there.
+
 A wealth calculator that runs in your browser. Enter a starting amount, where the money came from, your filing status and state, and an investment plan. WealthScope shows what you keep after taxes, how the money could grow, and what it's worth in today's dollars.
 
 ## Use it
